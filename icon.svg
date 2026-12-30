@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="PoppoPalette Icon">
+  <defs>
+    <linearGradient id="backgroundGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#181C25"/>
+      <stop offset="100%" stop-color="#0F1117"/>
+    </linearGradient>
+    <linearGradient id="wingGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded square canvas with maskable safe-zone margin -->
+  <rect width="512" height="512" rx="112" fill="url(#backgroundGradient)"/>
+  <rect x="20" y="20" width="472" height="472" rx="96" fill="none" stroke="#2C3345" stroke-width="6"/>
+
+  <!-- Color palette ring motif behind the pigeon -->
+  <circle cx="256" cy="272" r="144" fill="#1E2433" stroke="#2C3345" stroke-width="6"/>
+
+  <!-- Palette color swatches arranged along the lower arc -->
+  <circle cx="152" cy="292" r="20" fill="#F43F5E"/>
+  <circle cx="186" cy="356" r="20" fill="#F59E0B"/>
+  <circle cx="256" cy="382" r="20" fill="#10B981"/>
+  <circle cx="326" cy="356" r="20" fill="#3B82F6"/>
+  <circle cx="360" cy="292" r="20" fill="#A855F7"/>
+
+  <!-- Minimal geometric pigeon (Poppo) silhouette -->
+  <!-- Body & breast -->
+  <path
+    d="M174 264
+       C174 202, 212 152, 266 144
+       C304 138, 336 158, 344 190
+       C348 206, 342 222, 326 232
+       C308 244, 294 264, 286 292
+       C280 312, 260 326, 234 326
+       C198 326, 174 298, 174 264 Z"
+    fill="#F1F5F9"
+  />
+
+  <!-- Stylized folded wing carrying accent blue -->
+  <path
+    d="M196 254
+       C206 218, 240 198, 282 204
+       C276 246, 250 282, 206 292
+       C194 282, 192 268, 196 254 Z"
+    fill="url(#wingGradient)"
+  />
+
+  <!-- Tail feathers -->
+  <path
+    d="M180 278 L134 296 L154 252 Z"
+    fill="#CBD5E1"
+  />
+
+  <!-- Beak -->
+  <path
+    d="M342 182 L374 194 L340 206 Z"
+    fill="#F59E0B"
+  />
+
+  <!-- Eye -->
+  <circle cx="308" cy="182" r="9" fill="#0F1117"/>
+  <circle cx="311" cy="179" r="3" fill="#FFFFFF"/>
+</svg>

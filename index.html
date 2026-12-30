@@ -1,0 +1,1642 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PoppoPalette — 1色からUI配色を生成する超軽量PWA</title>
+  <meta name="description" content="好きな基準色1色からDark/Light UI配色パレット、CSS変数、AI指示用テキスト、JSONを自動生成するオフライン対応PWA。">
+  <meta name="theme-color" content="#0F1117" id="meta-theme-color">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <style>
+    :root {
+      --app-bg: #0F1117;
+      --app-surface: #181C25;
+      --app-surface-hover: #222736;
+      --app-border: #2C3345;
+      --app-text: #F1F5F9;
+      --app-text-muted: #94A3B8;
+      --app-accent: #3B82F6;
+      --app-accent-text: #FFFFFF;
+      --app-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+      --app-radius-lg: 16px;
+      --app-radius-md: 12px;
+      --app-radius-sm: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans",
+        "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+      --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas,
+        "Liberation Mono", monospace;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+    }
+
+    body {
+      background-color: var(--app-bg);
+      color: var(--app-text);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 180ms ease, color 180ms ease;
+    }
+
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--app-accent);
+      outline-offset: 2px;
+    }
+
+    /* === Shell & Layout === */
+    .app-shell {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 20px 20px 64px;
+    }
+
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid var(--app-border);
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      flex-shrink: 0;
+      display: block;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .brand-subtitle {
+      margin: 2px 0 0;
+      font-size: 0.82rem;
+      color: var(--app-text-muted);
+    }
+
+    .schema-badge {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--app-text-muted);
+      background-color: var(--app-surface);
+      border: 1px solid var(--app-border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: minmax(320px, 392px) minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .column-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    /* === Panel Base === */
+    .panel {
+      background-color: var(--app-surface);
+      border: 1px solid var(--app-border);
+      border-radius: var(--app-radius-lg);
+      padding: 18px;
+      box-shadow: var(--app-shadow);
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 0.92rem;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+    }
+
+    .panel-meta {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--app-text-muted);
+    }
+
+    /* === Seed Input & Mode Controls === */
+    .seed-input-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .color-picker-wrapper {
+      position: relative;
+      width: 52px;
+      height: 48px;
+      flex-shrink: 0;
+      border-radius: var(--app-radius-md);
+      overflow: hidden;
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+    }
+
+    .color-picker-input {
+      position: absolute;
+      inset: -8px;
+      width: calc(100% + 16px);
+      height: calc(100% + 16px);
+      border: 0;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .hex-input-group {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .hex-text-input {
+      width: 100%;
+      height: 48px;
+      padding: 0 14px;
+      border-radius: var(--app-radius-md);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      color: var(--app-text);
+      font-family: var(--font-mono);
+      font-size: 1.05rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+
+    .hex-text-input[aria-invalid="true"] {
+      border-color: #EF4444;
+    }
+
+    .validation-message {
+      margin: 6px 0 0;
+      min-height: 1.2em;
+      font-size: 0.78rem;
+      color: #EF4444;
+    }
+
+    .field-label {
+      display: block;
+      margin: 14px 0 8px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--app-text-muted);
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .preset-swatch {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      min-height: 36px;
+      border-radius: 10px;
+      border: 2px solid transparent;
+      padding: 0;
+      transition: transform 120ms ease, border-color 120ms ease;
+    }
+
+    .preset-swatch:hover {
+      transform: translateY(-2px);
+    }
+
+    .preset-swatch[aria-pressed="true"] {
+      border-color: var(--app-text);
+      box-shadow: inset 0 0 0 2px var(--app-surface);
+    }
+
+    .mode-segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 4px;
+      border-radius: var(--app-radius-md);
+      background-color: var(--app-bg);
+      border: 1px solid var(--app-border);
+    }
+
+    .mode-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 8px 12px;
+      border: 1px solid transparent;
+      border-radius: var(--app-radius-sm);
+      background-color: transparent;
+      color: var(--app-text-muted);
+      font-weight: 600;
+      font-size: 0.88rem;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .mode-button:hover {
+      color: var(--app-text);
+      background-color: var(--app-surface-hover);
+    }
+
+    .mode-button[aria-pressed="true"] {
+      background-color: var(--app-accent);
+      color: var(--app-accent-text);
+    }
+
+    /* === Export & Save Panel === */
+    .export-button-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .secondary-action-button,
+    .primary-action-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 10px 12px;
+      border-radius: var(--app-radius-md);
+      font-size: 0.86rem;
+      font-weight: 600;
+      transition: background-color 140ms ease, transform 100ms ease, border-color 140ms ease;
+    }
+
+    .secondary-action-button {
+      background-color: var(--app-bg);
+      border: 1px solid var(--app-border);
+      color: var(--app-text);
+    }
+
+    .secondary-action-button:hover {
+      background-color: var(--app-surface-hover);
+    }
+
+    .secondary-action-button:active,
+    .primary-action-button:active {
+      transform: scale(0.98);
+    }
+
+    .primary-action-button {
+      width: 100%;
+      margin-top: 10px;
+      background-color: var(--app-accent);
+      border: 1px solid transparent;
+      color: var(--app-accent-text);
+    }
+
+    .primary-action-button:hover {
+      filter: brightness(1.06);
+    }
+
+    .code-disclosure {
+      margin-top: 12px;
+      border-top: 1px solid var(--app-border);
+      padding-top: 10px;
+    }
+
+    .code-disclosure summary {
+      cursor: pointer;
+      font-size: 0.8rem;
+      color: var(--app-text-muted);
+      user-select: none;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .code-disclosure summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .code-disclosure summary::after {
+      content: "開く";
+      font-size: 0.74rem;
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+    }
+
+    .code-disclosure[open] summary::after {
+      content: "閉じる";
+    }
+
+    .preview-tabs {
+      display: flex;
+      gap: 6px;
+      margin: 10px 0 8px;
+    }
+
+    .preview-tab-button {
+      flex: 1;
+      min-height: 32px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      color: var(--app-text-muted);
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .preview-tab-button[aria-selected="true"] {
+      background-color: var(--app-surface-hover);
+      color: var(--app-text);
+      border-color: var(--app-accent);
+    }
+
+    .export-code-box {
+      margin: 0;
+      padding: 12px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      color: var(--app-text);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      line-height: 1.5;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    /* === History Panel === */
+    .history-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    .history-item {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+      border: 1px solid var(--app-border);
+      border-radius: var(--app-radius-md);
+      background-color: var(--app-bg);
+      overflow: hidden;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .history-item:hover {
+      background-color: var(--app-surface-hover);
+    }
+
+    .history-restore-button {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 0;
+      background: transparent;
+      text-align: left;
+    }
+
+    .history-swatch-strip {
+      display: grid;
+      grid-template-columns: repeat(2, 14px);
+      grid-template-rows: repeat(2, 14px);
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1px solid var(--app-border);
+      flex-shrink: 0;
+    }
+
+    .history-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .history-name {
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .history-submeta {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--app-text-muted);
+      margin-top: 2px;
+    }
+
+    .history-delete-button {
+      width: 40px;
+      flex-shrink: 0;
+      border: 0;
+      border-left: 1px solid var(--app-border);
+      background: transparent;
+      color: var(--app-text-muted);
+      font-size: 1rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+
+    .history-delete-button:hover {
+      background-color: rgba(239, 68, 68, 0.14);
+      color: #EF4444;
+    }
+
+    .history-empty {
+      margin: 0;
+      padding: 16px 12px;
+      text-align: center;
+      font-size: 0.82rem;
+      color: var(--app-text-muted);
+      border: 1px dashed var(--app-border);
+      border-radius: var(--app-radius-md);
+    }
+
+    /* === Live UI Preview === */
+    .preview-stage {
+      border-radius: var(--app-radius-md);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      padding: 16px;
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .preview-window-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--app-border);
+    }
+
+    .preview-window-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .preview-accent-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background-color: var(--app-accent);
+      flex-shrink: 0;
+    }
+
+    .preview-window-title {
+      font-size: 0.86rem;
+      font-weight: 650;
+      color: var(--app-text);
+    }
+
+    .preview-contrast-badge {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--app-text-muted);
+      background-color: var(--app-surface);
+      border: 1px solid var(--app-border);
+      padding: 3px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .preview-card {
+      background-color: var(--app-surface);
+      border: 1px solid var(--app-border);
+      border-radius: var(--app-radius-md);
+      padding: 16px;
+      transition: background-color 180ms ease, border-color 180ms ease;
+    }
+
+    .preview-card-heading {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--app-text);
+    }
+
+    .preview-card-body {
+      margin: 6px 0 14px;
+      font-size: 0.84rem;
+      color: var(--app-text-muted);
+    }
+
+    .preview-row-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .preview-row-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-surface);
+      transition: background-color 140ms ease;
+    }
+
+    .preview-row-item:hover,
+    .preview-row-item.is-hover-sample {
+      background-color: var(--app-surface-hover);
+    }
+
+    .preview-row-title {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--app-text);
+    }
+
+    .preview-row-note {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--app-text-muted);
+      white-space: nowrap;
+    }
+
+    .preview-action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding-top: 14px;
+      border-top: 1px solid var(--app-border);
+    }
+
+    .preview-cta-button {
+      min-height: 40px;
+      padding: 8px 16px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid transparent;
+      background-color: var(--app-accent);
+      color: var(--app-accent-text);
+      font-size: 0.84rem;
+      font-weight: 650;
+    }
+
+    .preview-secondary-button {
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-surface);
+      color: var(--app-text);
+      font-size: 0.84rem;
+      font-weight: 600;
+      transition: background-color 140ms ease;
+    }
+
+    .preview-secondary-button:hover {
+      background-color: var(--app-surface-hover);
+    }
+
+    /* === Token Swatch Grid === */
+    .token-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .token-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      min-height: 62px;
+      padding: 10px 12px;
+      border-radius: var(--app-radius-md);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      text-align: left;
+      transition: background-color 140ms ease, transform 100ms ease, border-color 140ms ease;
+    }
+
+    .token-card:hover {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+    }
+
+    .token-card:active {
+      transform: scale(0.985);
+    }
+
+    .token-swatch {
+      width: 38px;
+      height: 38px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      flex-shrink: 0;
+    }
+
+    .token-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .token-key {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--app-text);
+    }
+
+    .token-description {
+      display: block;
+      font-size: 0.74rem;
+      color: var(--app-text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .token-hex-badge {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--app-text);
+      background-color: var(--app-surface);
+      border: 1px solid var(--app-border);
+      padding: 4px 8px;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+
+    /* === Toast Feedback === */
+    .toast-banner {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%) translateY(16px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 100;
+      max-width: calc(100vw - 32px);
+      padding: 10px 18px;
+      border-radius: 999px;
+      background-color: var(--app-text);
+      color: var(--app-bg);
+      font-size: 0.84rem;
+      font-weight: 600;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+      transition: opacity 160ms ease, transform 160ms ease;
+    }
+
+    .toast-banner.is-visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* === Responsive (<= 900px: 1-column mobile/tablet layout) === */
+    @media (max-width: 900px) {
+      .app-shell {
+        padding: 16px 14px 72px;
+      }
+
+      .workspace-grid {
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+
+      .panel {
+        padding: 16px;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .token-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .preset-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+
+      .export-button-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand-group">
+        <img src="./icon.svg" alt="" class="brand-icon" width="38" height="38">
+        <div>
+          <h1 class="brand-title">PoppoPalette</h1>
+          <p class="brand-subtitle">1色の基準色からUI配色とAI指示テキストを生成</p>
+        </div>
+      </div>
+      <span class="schema-badge" id="schema-badge">schema v1.0</span>
+    </header>
+
+    <main class="workspace-grid">
+      <!-- Left Column: Seed Input, Mode, Export, History -->
+      <div class="column-stack">
+        <section class="panel" aria-labelledby="controls-heading">
+          <div class="panel-header">
+            <h2 class="panel-title" id="controls-heading">基準色とモード</h2>
+            <span class="panel-meta" id="current-palette-name">Poppo Dark #2563EB</span>
+          </div>
+
+          <div class="seed-input-row">
+            <label class="color-picker-wrapper" for="seed-color-picker" aria-label="カラーピッカーで基準色を選択">
+              <input type="color" id="seed-color-picker" class="color-picker-input" value="#2563EB">
+            </label>
+            <div class="hex-input-group">
+              <input
+                type="text"
+                id="seed-hex-input"
+                class="hex-text-input"
+                value="#2563EB"
+                maxlength="7"
+                spellcheck="false"
+                autocomplete="off"
+                aria-label="HEXカラーコード入力"
+                aria-describedby="hex-validation-message"
+              >
+            </div>
+          </div>
+          <p class="validation-message" id="hex-validation-message" role="alert"></p>
+
+          <span class="field-label">クイックプリセット</span>
+          <div class="preset-grid" id="preset-list" role="group" aria-label="クイックプリセット色"></div>
+
+          <span class="field-label">カラーモード</span>
+          <div class="mode-segmented" role="group" aria-label="DarkまたはLightモード切替">
+            <button type="button" id="mode-dark-button" class="mode-button" data-mode="dark" aria-pressed="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+              </svg>
+              Dark
+            </button>
+            <button type="button" id="mode-light-button" class="mode-button" data-mode="light" aria-pressed="false">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+              </svg>
+              Light
+            </button>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="export-heading">
+          <div class="panel-header">
+            <h2 class="panel-title" id="export-heading">一括コピーと保存</h2>
+            <span class="panel-meta">1タップ出力</span>
+          </div>
+
+          <div class="export-button-grid">
+            <button type="button" id="copy-css-button" class="secondary-action-button">CSS変数</button>
+            <button type="button" id="copy-ai-button" class="secondary-action-button">AI指示</button>
+            <button type="button" id="copy-json-button" class="secondary-action-button">JSON</button>
+          </div>
+
+          <button type="button" id="save-history-button" class="primary-action-button">
+            履歴に保存
+          </button>
+
+          <details class="code-disclosure">
+            <summary>出力テキストをプレビュー</summary>
+            <div class="preview-tabs" role="tablist" aria-label="出力フォーマット切替">
+              <button type="button" class="preview-tab-button" data-format="ai" role="tab" aria-selected="true">AI指示</button>
+              <button type="button" class="preview-tab-button" data-format="css" role="tab" aria-selected="false">CSS変数</button>
+              <button type="button" class="preview-tab-button" data-format="json" role="tab" aria-selected="false">JSON</button>
+            </div>
+            <pre class="export-code-box" id="export-code-preview"></pre>
+          </details>
+        </section>
+
+        <section class="panel" aria-labelledby="history-heading">
+          <div class="panel-header">
+            <h2 class="panel-title" id="history-heading">保存履歴</h2>
+            <span class="panel-meta" id="history-count">0件</span>
+          </div>
+          <ul class="history-list" id="history-list" aria-label="保存した配色履歴"></ul>
+        </section>
+      </div>
+
+      <!-- Right Column: Live UI Preview & Token Grid -->
+      <div class="column-stack">
+        <section class="panel" aria-labelledby="preview-heading">
+          <div class="panel-header">
+            <h2 class="panel-title" id="preview-heading">ライブUIプレビュー</h2>
+            <span class="panel-meta" id="preview-mode-label">dark / #2563EB</span>
+          </div>
+
+          <div class="preview-stage" id="live-preview-stage">
+            <div class="preview-window-bar">
+              <div class="preview-window-title-group">
+                <span class="preview-accent-dot" aria-hidden="true"></span>
+                <span class="preview-window-title">HatoSta Workspace Preview</span>
+              </div>
+              <span class="preview-contrast-badge" id="accent-contrast-badge">Accent Contrast --</span>
+            </div>
+
+            <div class="preview-card">
+              <h3 class="preview-card-heading">UIトークンの適用イメージ</h3>
+              <p class="preview-card-body">
+                背景・カード面・ホバー面・境界線・メイン文字・補助文字・アクセントボタンのバランスをリアルタイムで確認できます。
+              </p>
+
+              <div class="preview-row-list">
+                <div class="preview-row-item">
+                  <span class="preview-row-title">通常リスト項目（ホバーで確認）</span>
+                  <span class="preview-row-note">surface → surfaceHover</span>
+                </div>
+                <div class="preview-row-item is-hover-sample">
+                  <span class="preview-row-title">ホバー / 選択状態のサンプル</span>
+                  <span class="preview-row-note">surfaceHover</span>
+                </div>
+              </div>
+
+              <div class="preview-action-bar">
+                <button type="button" class="preview-cta-button" id="preview-cta-sample">主要アクション</button>
+                <button type="button" class="preview-secondary-button" id="preview-secondary-sample">サブアクション</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="tokens-heading">
+          <div class="panel-header">
+            <h2 class="panel-title" id="tokens-heading">カラートークン一覧</h2>
+            <span class="panel-meta">タップで単体コピー</span>
+          </div>
+          <div class="token-grid" id="token-grid"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast-banner" id="toast-banner" role="status" aria-live="polite"></div>
+
+  <!-- Layer 1 (Config & Constants) & Layer 2 (Pure Logic) -->
+  <script src="./palette-core.js"></script>
+
+  <script>
+    // === [LAYER 3: FORMATTERS & STORAGE] ===
+
+    /**
+     * @typedef {Object} HistorySaveResult
+     * @property {boolean} saved - Whether a new record was persisted.
+     * @property {"saved" | "duplicate" | "storage_error"} reason - Outcome code.
+     * @property {PaletteRecord[]} history - Resulting history array (newest first).
+     */
+
+    /**
+     * Formats a PaletteRecord into a copy-ready CSS custom properties block.
+     *
+     * @param {PaletteRecord} paletteRecord - Generated palette record.
+     * @returns {string} CSS :root custom properties string.
+     */
+    function formatCssVariables(paletteRecord) {
+      const headerComment = `  /* ${PALETTE_CONFIG.appName} v${paletteRecord.version} | ${paletteRecord.mode} | seed: ${paletteRecord.seedHex} */`;
+      const variableLines = PALETTE_CONFIG.tokenDefinitions.map((definition) => {
+        const tokenHex = paletteRecord.tokens[definition.key];
+        return `  ${definition.cssVariable}: ${tokenHex};`;
+      });
+      return [":root {", headerComment, ...variableLines, "}"].join("\n");
+    }
+
+    /**
+     * Formats a PaletteRecord into the structured AI prompt text format so other
+     * AI agents can parse the UI color palette deterministically.
+     *
+     * @param {PaletteRecord} paletteRecord - Generated palette record.
+     * @returns {string} Structured XML-like AI instruction text.
+     */
+    function formatAiPrompt(paletteRecord) {
+      const openingTag = `<ui_color_palette app="${PALETTE_CONFIG.appName}" schema="${paletteRecord.version}" mode="${paletteRecord.mode}" seed="${paletteRecord.seedHex}">`;
+      const tokenLines = PALETTE_CONFIG.tokenDefinitions.map((definition) => {
+        const tokenHex = paletteRecord.tokens[definition.key];
+        const keyAndHex = `${definition.key}: ${tokenHex}`.padEnd(
+          PALETTE_CONFIG.aiPromptAlignmentWidth,
+          " "
+        );
+        return `  ${keyAndHex} # ${definition.description}`;
+      });
+      return [openingTag, ...tokenLines, "</ui_color_palette>"].join("\n");
+    }
+
+    /**
+     * Serializes a PaletteRecord into formatted JSON conforming to schema v1.0.
+     *
+     * @param {PaletteRecord} paletteRecord - Generated palette record.
+     * @returns {string} Indented JSON string.
+     */
+    function formatPaletteJson(paletteRecord) {
+      const schemaOrderedRecord = {
+        version: paletteRecord.version,
+        id: paletteRecord.id,
+        name: paletteRecord.name,
+        seedHex: paletteRecord.seedHex,
+        mode: paletteRecord.mode,
+        tokens: {
+          bg: paletteRecord.tokens.bg,
+          surface: paletteRecord.tokens.surface,
+          surfaceHover: paletteRecord.tokens.surfaceHover,
+          border: paletteRecord.tokens.border,
+          text: paletteRecord.tokens.text,
+          textMuted: paletteRecord.tokens.textMuted,
+          accent: paletteRecord.tokens.accent,
+          accentText: paletteRecord.tokens.accentText,
+        },
+        createdAt: paletteRecord.createdAt,
+      };
+      return JSON.stringify(schemaOrderedRecord, null, 2);
+    }
+
+    /**
+     * Validates that a deserialized object conforms to the PaletteRecord schema.
+     *
+     * @param {unknown} candidate - Parsed JSON entry to validate.
+     * @returns {boolean} True when candidate is a valid PaletteRecord.
+     */
+    function isValidPaletteRecord(candidate) {
+      if (!candidate || typeof candidate !== "object") {
+        return false;
+      }
+      const record = /** @type {Record<string, unknown>} */ (candidate);
+      if (
+        typeof record.id !== "string" ||
+        typeof record.name !== "string" ||
+        typeof record.seedHex !== "string" ||
+        !isValidHexColor(record.seedHex) ||
+        (record.mode !== "dark" && record.mode !== "light") ||
+        !record.tokens ||
+        typeof record.tokens !== "object"
+      ) {
+        return false;
+      }
+      const tokensObject = /** @type {Record<string, unknown>} */ (record.tokens);
+      return PALETTE_CONFIG.tokenDefinitions.every(
+        (definition) =>
+          typeof tokensObject[definition.key] === "string" &&
+          isValidHexColor(/** @type {string} */ (tokensObject[definition.key]))
+      );
+    }
+
+    /**
+     * Resolves a usable Storage instance (defaults to browser localStorage).
+     *
+     * @param {Storage} [storageOverride] - Optional Storage implementation for testing.
+     * @returns {Storage | null} Storage instance or null if unavailable.
+     */
+    function resolveStorage(storageOverride) {
+      if (storageOverride) {
+        return storageOverride;
+      }
+      try {
+        return window.localStorage;
+      } catch (_storageAccessError) {
+        return null;
+      }
+    }
+
+    /**
+     * Loads saved palette records from persistent localStorage.
+     *
+     * @param {Storage} [storageOverride] - Optional Storage implementation.
+     * @returns {PaletteRecord[]} Validated palette records ordered newest first.
+     */
+    function loadPaletteHistory(storageOverride) {
+      const storage = resolveStorage(storageOverride);
+      if (!storage) {
+        return [];
+      }
+      try {
+        const rawJson = storage.getItem(PALETTE_CONFIG.storageKey);
+        if (!rawJson) {
+          return [];
+        }
+        const parsedValue = JSON.parse(rawJson);
+        if (!Array.isArray(parsedValue)) {
+          return [];
+        }
+        return parsedValue.filter((entry) => isValidPaletteRecord(entry));
+      } catch (_parseError) {
+        return [];
+      }
+    }
+
+    /**
+     * Persists a palette history array to localStorage.
+     *
+     * @param {PaletteRecord[]} historyRecords - Records to store.
+     * @param {Storage} [storageOverride] - Optional Storage implementation.
+     * @returns {boolean} True when persistence succeeded.
+     */
+    function savePaletteHistory(historyRecords, storageOverride) {
+      const storage = resolveStorage(storageOverride);
+      if (!storage) {
+        return false;
+      }
+      try {
+        storage.setItem(PALETTE_CONFIG.storageKey, JSON.stringify(historyRecords));
+        return true;
+      } catch (_writeError) {
+        return false;
+      }
+    }
+
+    /**
+     * Prepends a PaletteRecord to history unless the latest stored entry already
+     * has the identical (seedHex, mode) pair.
+     *
+     * @param {PaletteRecord} paletteRecord - Palette record to append.
+     * @param {Storage} [storageOverride] - Optional Storage implementation.
+     * @returns {HistorySaveResult} Result indicating saved, duplicate, or error.
+     */
+    function appendPaletteToHistory(paletteRecord, storageOverride) {
+      const existingHistory = loadPaletteHistory(storageOverride);
+      const latestRecord = existingHistory[0];
+
+      if (isSamePaletteSeedAndMode(latestRecord, paletteRecord)) {
+        return {
+          saved: false,
+          reason: "duplicate",
+          history: existingHistory,
+        };
+      }
+
+      const updatedHistory = [paletteRecord, ...existingHistory].slice(
+        0,
+        PALETTE_CONFIG.maxHistoryItems
+      );
+      const writeSucceeded = savePaletteHistory(updatedHistory, storageOverride);
+
+      if (!writeSucceeded) {
+        return {
+          saved: false,
+          reason: "storage_error",
+          history: existingHistory,
+        };
+      }
+
+      return {
+        saved: true,
+        reason: "saved",
+        history: updatedHistory,
+      };
+    }
+
+    /**
+     * Removes a palette record from history by its ID and persists the change.
+     *
+     * @param {string} targetPaletteId - ID of the palette record to remove.
+     * @param {Storage} [storageOverride] - Optional Storage implementation.
+     * @returns {PaletteRecord[]} Updated history array.
+     */
+    function deletePaletteFromHistory(targetPaletteId, storageOverride) {
+      const existingHistory = loadPaletteHistory(storageOverride);
+      const filteredHistory = existingHistory.filter((record) => record.id !== targetPaletteId);
+      savePaletteHistory(filteredHistory, storageOverride);
+      return filteredHistory;
+    }
+
+    // === [LAYER 4: UI & EVENTS] ===
+
+    const applicationState = {
+      seedHex: PALETTE_CONFIG.defaultSeedHex,
+      mode: PALETTE_CONFIG.defaultMode,
+      activeExportTab: "ai",
+      currentPalette: generatePalette(PALETTE_CONFIG.defaultSeedHex, PALETTE_CONFIG.defaultMode),
+      history: [],
+      toastTimerId: null,
+    };
+
+    const domElements = {
+      rootElement: document.documentElement,
+      metaThemeColor: document.getElementById("meta-theme-color"),
+      schemaBadge: document.getElementById("schema-badge"),
+      currentPaletteName: document.getElementById("current-palette-name"),
+      seedColorPicker: document.getElementById("seed-color-picker"),
+      seedHexInput: document.getElementById("seed-hex-input"),
+      hexValidationMessage: document.getElementById("hex-validation-message"),
+      presetList: document.getElementById("preset-list"),
+      modeDarkButton: document.getElementById("mode-dark-button"),
+      modeLightButton: document.getElementById("mode-light-button"),
+      copyCssButton: document.getElementById("copy-css-button"),
+      copyAiButton: document.getElementById("copy-ai-button"),
+      copyJsonButton: document.getElementById("copy-json-button"),
+      saveHistoryButton: document.getElementById("save-history-button"),
+      previewTabButtons: Array.from(document.querySelectorAll(".preview-tab-button")),
+      exportCodePreview: document.getElementById("export-code-preview"),
+      historyCount: document.getElementById("history-count"),
+      historyList: document.getElementById("history-list"),
+      previewModeLabel: document.getElementById("preview-mode-label"),
+      accentContrastBadge: document.getElementById("accent-contrast-badge"),
+      previewCtaSample: document.getElementById("preview-cta-sample"),
+      previewSecondarySample: document.getElementById("preview-secondary-sample"),
+      tokenGrid: document.getElementById("token-grid"),
+      toastBanner: document.getElementById("toast-banner"),
+    };
+
+    function showToast(message) {
+      if (applicationState.toastTimerId !== null) {
+        window.clearTimeout(applicationState.toastTimerId);
+      }
+      domElements.toastBanner.textContent = message;
+      domElements.toastBanner.classList.add("is-visible");
+      applicationState.toastTimerId = window.setTimeout(() => {
+        domElements.toastBanner.classList.remove("is-visible");
+        applicationState.toastTimerId = null;
+      }, 2200);
+    }
+
+    async function copyTextToClipboard(textToCopy, successMessage) {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(textToCopy);
+          showToast(successMessage);
+          return;
+        }
+      } catch (_clipboardApiError) {
+        // Fall through to execCommand fallback below.
+      }
+
+      const fallbackTextarea = document.createElement("textarea");
+      fallbackTextarea.value = textToCopy;
+      fallbackTextarea.setAttribute("readonly", "");
+      fallbackTextarea.style.position = "fixed";
+      fallbackTextarea.style.opacity = "0";
+      document.body.appendChild(fallbackTextarea);
+      fallbackTextarea.select();
+
+      try {
+        document.execCommand("copy");
+        showToast(successMessage);
+      } catch (_fallbackCopyError) {
+        showToast("コピーに失敗しました");
+      } finally {
+        document.body.removeChild(fallbackTextarea);
+      }
+    }
+
+    function applyThemeVariables(paletteRecord) {
+      const { tokens, mode } = paletteRecord;
+      const rootStyle = domElements.rootElement.style;
+      rootStyle.setProperty("--app-bg", tokens.bg);
+      rootStyle.setProperty("--app-surface", tokens.surface);
+      rootStyle.setProperty("--app-surface-hover", tokens.surfaceHover);
+      rootStyle.setProperty("--app-border", tokens.border);
+      rootStyle.setProperty("--app-text", tokens.text);
+      rootStyle.setProperty("--app-text-muted", tokens.textMuted);
+      rootStyle.setProperty("--app-accent", tokens.accent);
+      rootStyle.setProperty("--app-accent-text", tokens.accentText);
+      rootStyle.setProperty(
+        "--app-shadow",
+        mode === "light"
+          ? "0 8px 24px rgba(15, 23, 42, 0.06)"
+          : "0 10px 30px rgba(0, 0, 0, 0.28)"
+      );
+      domElements.metaThemeColor.setAttribute("content", tokens.bg);
+    }
+
+    function renderControlsState(paletteRecord) {
+      domElements.currentPaletteName.textContent = paletteRecord.name;
+      domElements.seedColorPicker.value = paletteRecord.seedHex;
+      if (document.activeElement !== domElements.seedHexInput) {
+        domElements.seedHexInput.value = paletteRecord.seedHex;
+      }
+      domElements.seedHexInput.setAttribute("aria-invalid", "false");
+      domElements.hexValidationMessage.textContent = "";
+
+      const isDarkMode = paletteRecord.mode === "dark";
+      domElements.modeDarkButton.setAttribute("aria-pressed", String(isDarkMode));
+      domElements.modeLightButton.setAttribute("aria-pressed", String(!isDarkMode));
+
+      const presetButtons = domElements.presetList.querySelectorAll(".preset-swatch");
+      presetButtons.forEach((buttonElement) => {
+        const isActivePreset = buttonElement.getAttribute("data-hex") === paletteRecord.seedHex;
+        buttonElement.setAttribute("aria-pressed", String(isActivePreset));
+      });
+    }
+
+    function renderLivePreview(paletteRecord) {
+      const contrastRatio = getContrastRatio(
+        paletteRecord.tokens.accentText,
+        paletteRecord.tokens.accent
+      );
+      const wcagGrade = contrastRatio >= 7 ? "AAA" : contrastRatio >= 4.5 ? "AA" : "AA Large";
+
+      domElements.previewModeLabel.textContent = `${paletteRecord.mode} / ${paletteRecord.seedHex}`;
+      domElements.accentContrastBadge.textContent = `Contrast ${contrastRatio.toFixed(1)}:1 (${wcagGrade})`;
+    }
+
+    function renderTokenGrid(paletteRecord) {
+      const fragment = document.createDocumentFragment();
+
+      PALETTE_CONFIG.tokenDefinitions.forEach((definition) => {
+        const hexValue = paletteRecord.tokens[definition.key];
+        const tokenButton = document.createElement("button");
+        tokenButton.type = "button";
+        tokenButton.className = "token-card";
+        tokenButton.setAttribute("data-token-key", definition.key);
+        tokenButton.setAttribute("data-token-hex", hexValue);
+        tokenButton.setAttribute(
+          "aria-label",
+          `${definition.key} (${definition.description}) ${hexValue} をコピー`
+        );
+
+        const swatchElement = document.createElement("span");
+        swatchElement.className = "token-swatch";
+        swatchElement.style.backgroundColor = hexValue;
+        swatchElement.setAttribute("aria-hidden", "true");
+
+        const metaContainer = document.createElement("span");
+        metaContainer.className = "token-meta";
+
+        const keyElement = document.createElement("span");
+        keyElement.className = "token-key";
+        keyElement.textContent = definition.key;
+
+        const descriptionElement = document.createElement("span");
+        descriptionElement.className = "token-description";
+        descriptionElement.textContent = definition.description;
+
+        metaContainer.appendChild(keyElement);
+        metaContainer.appendChild(descriptionElement);
+
+        const hexBadgeElement = document.createElement("span");
+        hexBadgeElement.className = "token-hex-badge";
+        hexBadgeElement.textContent = hexValue;
+
+        tokenButton.appendChild(swatchElement);
+        tokenButton.appendChild(metaContainer);
+        tokenButton.appendChild(hexBadgeElement);
+        fragment.appendChild(tokenButton);
+      });
+
+      domElements.tokenGrid.replaceChildren(fragment);
+    }
+
+    function renderExportPreview(paletteRecord) {
+      let formattedOutput = "";
+      if (applicationState.activeExportTab === "css") {
+        formattedOutput = formatCssVariables(paletteRecord);
+      } else if (applicationState.activeExportTab === "json") {
+        formattedOutput = formatPaletteJson(paletteRecord);
+      } else {
+        formattedOutput = formatAiPrompt(paletteRecord);
+      }
+      domElements.exportCodePreview.textContent = formattedOutput;
+
+      domElements.previewTabButtons.forEach((tabButton) => {
+        const isSelected =
+          tabButton.getAttribute("data-format") === applicationState.activeExportTab;
+        tabButton.setAttribute("aria-selected", String(isSelected));
+      });
+    }
+
+    function formatShortTimestamp(isoTimestamp) {
+      if (typeof isoTimestamp !== "string" || isoTimestamp.length < 16) {
+        return "";
+      }
+      return `${isoTimestamp.slice(5, 10)} ${isoTimestamp.slice(11, 16)}`;
+    }
+
+    function renderHistoryList() {
+      const historyRecords = applicationState.history;
+      domElements.historyCount.textContent = `${historyRecords.length}件`;
+
+      if (historyRecords.length === 0) {
+        const emptyElement = document.createElement("li");
+        emptyElement.className = "history-empty";
+        emptyElement.textContent = "まだ履歴がありません。「履歴に保存」で現在の配色を記録できます。";
+        domElements.historyList.replaceChildren(emptyElement);
+        return;
+      }
+
+      const fragment = document.createDocumentFragment();
+
+      historyRecords.forEach((record) => {
+        const listItem = document.createElement("li");
+        listItem.className = "history-item";
+
+        const restoreButton = document.createElement("button");
+        restoreButton.type = "button";
+        restoreButton.className = "history-restore-button";
+        restoreButton.setAttribute("data-restore-id", record.id);
+        restoreButton.setAttribute("aria-label", `${record.name} を復元`);
+
+        const swatchStrip = document.createElement("span");
+        swatchStrip.className = "history-swatch-strip";
+        swatchStrip.setAttribute("aria-hidden", "true");
+
+        const stripColors = [
+          record.tokens.bg,
+          record.tokens.surface,
+          record.tokens.accent,
+          record.tokens.text,
+        ];
+        stripColors.forEach((chipHex) => {
+          const chipElement = document.createElement("span");
+          chipElement.style.backgroundColor = chipHex;
+          swatchStrip.appendChild(chipElement);
+        });
+
+        const infoContainer = document.createElement("span");
+        infoContainer.className = "history-info";
+
+        const nameElement = document.createElement("span");
+        nameElement.className = "history-name";
+        nameElement.textContent = record.name;
+
+        const metaElement = document.createElement("span");
+        metaElement.className = "history-submeta";
+        metaElement.textContent = `${record.mode} · ${formatShortTimestamp(record.createdAt)}`;
+
+        infoContainer.appendChild(nameElement);
+        infoContainer.appendChild(metaElement);
+
+        restoreButton.appendChild(swatchStrip);
+        restoreButton.appendChild(infoContainer);
+
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "history-delete-button";
+        deleteButton.setAttribute("data-delete-id", record.id);
+        deleteButton.setAttribute("aria-label", `${record.name} を履歴から削除`);
+        deleteButton.textContent = "×";
+
+        listItem.appendChild(restoreButton);
+        listItem.appendChild(deleteButton);
+        fragment.appendChild(listItem);
+      });
+
+      domElements.historyList.replaceChildren(fragment);
+    }
+
+    function renderQuickPresets() {
+      const fragment = document.createDocumentFragment();
+      PALETTE_CONFIG.quickPresets.forEach((preset) => {
+        const presetButton = document.createElement("button");
+        presetButton.type = "button";
+        presetButton.className = "preset-swatch";
+        presetButton.style.backgroundColor = preset.hex;
+        presetButton.setAttribute("data-hex", preset.hex);
+        presetButton.setAttribute("title", `${preset.label} (${preset.hex})`);
+        presetButton.setAttribute("aria-label", `プリセット ${preset.label} ${preset.hex}`);
+        presetButton.setAttribute(
+          "aria-pressed",
+          String(preset.hex === applicationState.seedHex)
+        );
+        fragment.appendChild(presetButton);
+      });
+      domElements.presetList.replaceChildren(fragment);
+    }
+
+    function updatePaletteAndRender(nextSeedHex, nextMode) {
+      applicationState.seedHex = nextSeedHex;
+      applicationState.mode = nextMode;
+      applicationState.currentPalette = generatePalette(nextSeedHex, nextMode);
+
+      applyThemeVariables(applicationState.currentPalette);
+      renderControlsState(applicationState.currentPalette);
+      renderLivePreview(applicationState.currentPalette);
+      renderTokenGrid(applicationState.currentPalette);
+      renderExportPreview(applicationState.currentPalette);
+    }
+
+    function bindEvents() {
+      domElements.seedColorPicker.addEventListener("input", (inputEvent) => {
+        const normalizedHex = normalizeHexColor(inputEvent.target.value);
+        if (normalizedHex) {
+          domElements.seedHexInput.value = normalizedHex;
+          updatePaletteAndRender(normalizedHex, applicationState.mode);
+        }
+      });
+
+      domElements.seedHexInput.addEventListener("input", (inputEvent) => {
+        const rawInputValue = inputEvent.target.value.trim();
+        const normalizedHex = normalizeHexColor(rawInputValue);
+        if (normalizedHex) {
+          updatePaletteAndRender(normalizedHex, applicationState.mode);
+        } else {
+          domElements.seedHexInput.setAttribute("aria-invalid", "true");
+          domElements.hexValidationMessage.textContent = "#RRGGBB 形式（6桁の16進数）で入力してください";
+        }
+      });
+
+      domElements.seedHexInput.addEventListener("blur", () => {
+        const normalizedHex = normalizeHexColor(domElements.seedHexInput.value);
+        if (normalizedHex) {
+          domElements.seedHexInput.value = normalizedHex;
+          domElements.seedHexInput.setAttribute("aria-invalid", "false");
+          domElements.hexValidationMessage.textContent = "";
+        } else {
+          domElements.seedHexInput.value = applicationState.seedHex;
+          domElements.seedHexInput.setAttribute("aria-invalid", "false");
+          domElements.hexValidationMessage.textContent = "";
+        }
+      });
+
+      domElements.presetList.addEventListener("click", (clickEvent) => {
+        const clickedButton = clickEvent.target.closest(".preset-swatch");
+        if (!clickedButton) {
+          return;
+        }
+        const presetHex = normalizeHexColor(clickedButton.getAttribute("data-hex") || "");
+        if (presetHex) {
+          domElements.seedHexInput.value = presetHex;
+          updatePaletteAndRender(presetHex, applicationState.mode);
+        }
+      });
+
+      [domElements.modeDarkButton, domElements.modeLightButton].forEach((modeButton) => {
+        modeButton.addEventListener("click", () => {
+          const targetMode = normalizePaletteMode(modeButton.getAttribute("data-mode") || "dark");
+          if (targetMode !== applicationState.mode) {
+            updatePaletteAndRender(applicationState.seedHex, targetMode);
+          }
+        });
+      });
+
+      domElements.tokenGrid.addEventListener("click", (clickEvent) => {
+        const tokenCard = clickEvent.target.closest(".token-card");
+        if (!tokenCard) {
+          return;
+        }
+        const tokenKey = tokenCard.getAttribute("data-token-key");
+        const tokenHex = tokenCard.getAttribute("data-token-hex");
+        if (tokenKey && tokenHex) {
+          copyTextToClipboard(tokenHex, `${tokenHex} (${tokenKey}) をコピーしました`);
+        }
+      });
+
+      domElements.copyCssButton.addEventListener("click", () => {
+        const cssText = formatCssVariables(applicationState.currentPalette);
+        copyTextToClipboard(cssText, "CSS変数をコピーしました");
+      });
+
+      domElements.copyAiButton.addEventListener("click", () => {
+        const aiText = formatAiPrompt(applicationState.currentPalette);
+        copyTextToClipboard(aiText, "AI指示用テキストをコピーしました");
+      });
+
+      domElements.copyJsonButton.addEventListener("click", () => {
+        const jsonText = formatPaletteJson(applicationState.currentPalette);
+        copyTextToClipboard(jsonText, "JSONデータをコピーしました");
+      });
+
+      domElements.previewTabButtons.forEach((tabButton) => {
+        tabButton.addEventListener("click", () => {
+          const selectedFormat = tabButton.getAttribute("data-format");
+          if (selectedFormat) {
+            applicationState.activeExportTab = selectedFormat;
+            renderExportPreview(applicationState.currentPalette);
+          }
+        });
+      });
+
+      domElements.saveHistoryButton.addEventListener("click", () => {
+        const freshRecord = generatePalette(applicationState.seedHex, applicationState.mode);
+        applicationState.currentPalette = freshRecord;
+        const saveResult = appendPaletteToHistory(freshRecord);
+        applicationState.history = saveResult.history;
+        renderHistoryList();
+        renderExportPreview(applicationState.currentPalette);
+
+        if (saveResult.saved) {
+          showToast(`${freshRecord.name} を履歴に保存しました`);
+        } else if (saveResult.reason === "duplicate") {
+          showToast("直前の履歴と同じ配色のため保存をスキップしました");
+        } else {
+          showToast("履歴の保存に失敗しました（ストレージ容量を確認してください）");
+        }
+      });
+
+      domElements.historyList.addEventListener("click", (clickEvent) => {
+        const deleteButton = clickEvent.target.closest(".history-delete-button");
+        if (deleteButton) {
+          const deleteId = deleteButton.getAttribute("data-delete-id");
+          if (deleteId) {
+            applicationState.history = deletePaletteFromHistory(deleteId);
+            renderHistoryList();
+            showToast("履歴を削除しました");
+          }
+          return;
+        }
+
+        const restoreButton = clickEvent.target.closest(".history-restore-button");
+        if (restoreButton) {
+          const restoreId = restoreButton.getAttribute("data-restore-id");
+          const matchedRecord = applicationState.history.find((record) => record.id === restoreId);
+          if (matchedRecord) {
+            domElements.seedHexInput.value = matchedRecord.seedHex;
+            updatePaletteAndRender(matchedRecord.seedHex, matchedRecord.mode);
+            showToast(`${matchedRecord.name} を復元しました`);
+          }
+        }
+      });
+
+      domElements.previewCtaSample.addEventListener("click", () => {
+        showToast("アクセントボタンのコントラスト・反応を確認中");
+      });
+
+      domElements.previewSecondarySample.addEventListener("click", () => {
+        showToast("サブアクションボタンのスタイルを確認中");
+      });
+    }
+
+    function registerServiceWorker() {
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch(() => {
+            // Service Worker registration is skipped when served via file:// protocol.
+          });
+        });
+      }
+    }
+
+    function initializeApplication() {
+      domElements.schemaBadge.textContent = `schema v${PALETTE_CONFIG.schemaVersion}`;
+      renderQuickPresets();
+      applicationState.history = loadPaletteHistory();
+      renderHistoryList();
+      updatePaletteAndRender(applicationState.seedHex, applicationState.mode);
+      bindEvents();
+      registerServiceWorker();
+    }
+
+    initializeApplication();
+  </script>
+</body>
+</html>

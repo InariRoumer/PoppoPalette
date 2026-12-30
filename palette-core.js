@@ -1,0 +1,701 @@
+/**
+ * PoppoPalette Core Module
+ *
+ * Contains Layer 1 (Config & Constants) and Layer 2 (Pure Logic).
+ * Designed with zero DOM / browser runtime dependencies so this file can be
+ * ported directly to TypeScript inside the future HatoSta (Tauri) desktop app.
+ */
+
+// === [LAYER 1: CONFIG & CONSTANTS] ===
+
+/**
+ * Application-wide immutable configuration, schema constants, and color tuning
+ * parameters. All magic numbers used across palette generation, formatting,
+ * and persistence are centralized here.
+ */
+const PALETTE_CONFIG = Object.freeze({
+  appName: "PoppoPalette",
+  schemaVersion: "1.0",
+  defaultSeedHex: "#2563EB",
+  defaultMode: "dark",
+  storageKey: "poppopalette_history_v1",
+  maxHistoryItems: 50,
+  idPrefix: "pal",
+  idRandomLength: 4,
+  idRandomAlphabet: "abcdefghijklmnopqrstuvwxyz0123456789",
+  aiPromptAlignmentWidth: 21,
+
+  /**
+   * WCAG 2.1 contrast candidate colors for text rendered over the accent color.
+   */
+  contrastCandidates: Object.freeze({
+    lightText: "#FFFFFF",
+    darkText: "#0F172A",
+  }),
+
+  /**
+   * WCAG 2.1 sRGB linearization and relative luminance coefficients.
+   */
+  wcagLuminance: Object.freeze({
+    srgbThreshold: 0.04045,
+    srgbLinearDivisor: 12.92,
+    srgbOffset: 0.055,
+    srgbScale: 1.055,
+    srgbGamma: 2.4,
+    redWeight: 0.2126,
+    greenWeight: 0.7152,
+    blueWeight: 0.0722,
+    contrastOffset: 0.05,
+    minimumAccentContrast: 4.5,
+    maxContrastAdjustSteps: 15,
+    contrastLightnessStep: 1,
+    accentLightnessClampMin: 15,
+    accentLightnessClampMax: 88,
+  }),
+
+  /**
+   * Saturation and lightness derivation rules for Dark and Light themes.
+   * Each neutral surface inherits a subtle hue tint from the seed color while
+   * clamping saturation so achromatic seeds remain purely neutral.
+   */
+  themeCurves: Object.freeze({
+    achromaticSaturationThreshold: 10,
+    dark: Object.freeze({
+      bg: Object.freeze({ maxSaturation: 21, lightness: 7.5 }),
+      surface: Object.freeze({ maxSaturation: 21, lightness: 12 }),
+      surfaceHover: Object.freeze({ maxSaturation: 23, lightness: 17 }),
+      border: Object.freeze({ maxSaturation: 22, lightness: 22.5 }),
+      text: Object.freeze({ maxSaturation: 32, lightness: 96 }),
+      textMuted: Object.freeze({ maxSaturation: 20, lightness: 65 }),
+      accent: Object.freeze({
+        minSaturation: 50,
+        maxSaturation: 92,
+        lightnessBoost: 3,
+        minLightness: 52,
+        maxLightness: 62,
+        achromaticMinLightness: 58,
+        achromaticMaxLightness: 70,
+      }),
+    }),
+    light: Object.freeze({
+      bg: Object.freeze({ maxSaturation: 26, lightness: 96.5 }),
+      surface: Object.freeze({ maxSaturation: 0, lightness: 100 }),
+      surfaceHover: Object.freeze({ maxSaturation: 30, lightness: 93 }),
+      border: Object.freeze({ maxSaturation: 24, lightness: 85 }),
+      text: Object.freeze({ maxSaturation: 32, lightness: 11 }),
+      textMuted: Object.freeze({ maxSaturation: 18, lightness: 38 }),
+      accent: Object.freeze({
+        minSaturation: 50,
+        maxSaturation: 92,
+        lightnessBoost: 0,
+        minLightness: 38,
+        maxLightness: 49,
+        achromaticMinLightness: 30,
+        achromaticMaxLightness: 42,
+      }),
+    }),
+  }),
+
+  /**
+   * Ordered token metadata shared by UI rendering, CSS export, and AI prompt
+   * serialization so token order and descriptions stay consistent everywhere.
+   */
+  tokenDefinitions: Object.freeze([
+    Object.freeze({
+      key: "bg",
+      cssVariable: "--color-bg",
+      description: "ページ背景",
+    }),
+    Object.freeze({
+      key: "surface",
+      cssVariable: "--color-surface",
+      description: "カード・パネル面",
+    }),
+    Object.freeze({
+      key: "surfaceHover",
+      cssVariable: "--color-surface-hover",
+      description: "ホバー時の面",
+    }),
+    Object.freeze({
+      key: "border",
+      cssVariable: "--color-border",
+      description: "境界線",
+    }),
+    Object.freeze({
+      key: "text",
+      cssVariable: "--color-text",
+      description: "メインテキスト",
+    }),
+    Object.freeze({
+      key: "textMuted",
+      cssVariable: "--color-text-muted",
+      description: "補助テキスト",
+    }),
+    Object.freeze({
+      key: "accent",
+      cssVariable: "--color-accent",
+      description: "主要アクション・強調色",
+    }),
+    Object.freeze({
+      key: "accentText",
+      cssVariable: "--color-accent-text",
+      description: "アクセント上の文字色",
+    }),
+  ]),
+
+  /**
+   * Curated quick preset colors for one-tap exploration.
+   */
+  quickPresets: Object.freeze([
+    Object.freeze({ label: "Cobalt", hex: "#2563EB" }),
+    Object.freeze({ label: "Teal", hex: "#0D9488" }),
+    Object.freeze({ label: "Emerald", hex: "#16A34A" }),
+    Object.freeze({ label: "Amber", hex: "#D97706" }),
+    Object.freeze({ label: "Coral", hex: "#EA580C" }),
+    Object.freeze({ label: "Rose", hex: "#E11D48" }),
+    Object.freeze({ label: "Indigo", hex: "#4F46E5" }),
+    Object.freeze({ label: "Slate", hex: "#475569" }),
+  ]),
+});
+
+// === [LAYER 2: PURE LOGIC] ===
+
+/**
+ * @typedef {"dark" | "light"} PaletteMode
+ */
+
+/**
+ * @typedef {Object} RgbColor
+ * @property {number} red - Red channel in range [0, 255].
+ * @property {number} green - Green channel in range [0, 255].
+ * @property {number} blue - Blue channel in range [0, 255].
+ */
+
+/**
+ * @typedef {Object} HslColor
+ * @property {number} hue - Hue angle in degrees [0, 360).
+ * @property {number} saturation - Saturation percentage [0, 100].
+ * @property {number} lightness - Lightness percentage [0, 100].
+ */
+
+/**
+ * @typedef {Object} PaletteTokens
+ * @property {string} bg - Page background color (#RRGGBB).
+ * @property {string} surface - Card and panel surface color (#RRGGBB).
+ * @property {string} surfaceHover - Interactive hover surface color (#RRGGBB).
+ * @property {string} border - Border and divider color (#RRGGBB).
+ * @property {string} text - Primary foreground text color (#RRGGBB).
+ * @property {string} textMuted - Secondary muted text color (#RRGGBB).
+ * @property {string} accent - Primary action and highlight color (#RRGGBB).
+ * @property {string} accentText - Accessible text color rendered on accent (#FFFFFF or #0F172A).
+ */
+
+/**
+ * @typedef {Object} PaletteRecord
+ * @property {string} version - Fixed schema version ("1.0").
+ * @property {string} id - Unique identifier ("pal_YYYYMMDD_HHMMSS_rand").
+ * @property {string} name - Human-readable label ("Poppo Dark #2563EB").
+ * @property {string} seedHex - Normalized uppercase seed color (#RRGGBB).
+ * @property {PaletteMode} mode - Theme mode ("dark" or "light").
+ * @property {PaletteTokens} tokens - Complete set of 8 UI color tokens.
+ * @property {string} createdAt - ISO 8601 timestamp with local UTC offset.
+ */
+
+/**
+ * @typedef {Object} GeneratePaletteOptions
+ * @property {Date} [timestamp] - Explicit Date for deterministic ID and createdAt generation.
+ * @property {string} [randomSuffix] - Explicit suffix for deterministic ID generation.
+ */
+
+/**
+ * Clamps a numeric value into the closed interval [minimum, maximum].
+ *
+ * @param {number} value - Input number.
+ * @param {number} minimum - Lower inclusive bound.
+ * @param {number} maximum - Upper inclusive bound.
+ * @returns {number} Clamped number.
+ */
+function clampNumber(value, minimum, maximum) {
+  return Math.min(Math.max(value, minimum), maximum);
+}
+
+/**
+ * Pads a non-negative integer with leading zeros to the target width.
+ *
+ * @param {number} numericValue - Integer value to pad.
+ * @param {number} targetLength - Desired minimum string length.
+ * @returns {string} Zero-padded string.
+ */
+function padZero(numericValue, targetLength) {
+  return String(Math.trunc(Math.abs(numericValue))).padStart(targetLength, "0");
+}
+
+/**
+ * Checks whether a string represents a valid 6-digit hexadecimal color
+ * (with or without a leading "#").
+ *
+ * @param {string} rawHex - Candidate HEX color string.
+ * @returns {boolean} True when valid 6-digit HEX.
+ */
+function isValidHexColor(rawHex) {
+  if (typeof rawHex !== "string") {
+    return false;
+  }
+  const trimmedHex = rawHex.trim();
+  return /^#?[0-9a-fA-F]{6}$/.test(trimmedHex);
+}
+
+/**
+ * Normalizes a valid 6-digit HEX color into uppercase "#RRGGBB" format.
+ * Returns null if the input is not a valid 6-digit HEX string.
+ *
+ * @param {string} rawHex - Candidate HEX color string.
+ * @returns {string | null} Normalized "#RRGGBB" string or null.
+ */
+function normalizeHexColor(rawHex) {
+  if (!isValidHexColor(rawHex)) {
+    return null;
+  }
+  const strippedHex = rawHex.trim().replace(/^#/, "").toUpperCase();
+  return `#${strippedHex}`;
+}
+
+/**
+ * Normalizes a palette mode into strictly "dark" or "light".
+ *
+ * @param {string} rawMode - Candidate mode string.
+ * @returns {PaletteMode} Validated palette mode.
+ */
+function normalizePaletteMode(rawMode) {
+  return rawMode === "light" ? "light" : "dark";
+}
+
+/**
+ * Converts a normalized "#RRGGBB" HEX color into RGB channels [0, 255].
+ *
+ * @param {string} hexColor - Valid HEX color string.
+ * @returns {RgbColor} RGB channel object.
+ */
+function hexToRgb(hexColor) {
+  const normalizedHex = normalizeHexColor(hexColor) || PALETTE_CONFIG.defaultSeedHex;
+  const red = parseInt(normalizedHex.slice(1, 3), 16);
+  const green = parseInt(normalizedHex.slice(3, 5), 16);
+  const blue = parseInt(normalizedHex.slice(5, 7), 16);
+  return { red, green, blue };
+}
+
+/**
+ * Converts RGB channels [0, 255] into an uppercase "#RRGGBB" HEX string.
+ *
+ * @param {number} red - Red channel [0, 255].
+ * @param {number} green - Green channel [0, 255].
+ * @param {number} blue - Blue channel [0, 255].
+ * @returns {string} Uppercase "#RRGGBB" string.
+ */
+function rgbToHex(red, green, blue) {
+  const clampedRed = Math.round(clampNumber(red, 0, 255));
+  const clampedGreen = Math.round(clampNumber(green, 0, 255));
+  const clampedBlue = Math.round(clampNumber(blue, 0, 255));
+  const redHex = clampedRed.toString(16).padStart(2, "0");
+  const greenHex = clampedGreen.toString(16).padStart(2, "0");
+  const blueHex = clampedBlue.toString(16).padStart(2, "0");
+  return `#${redHex}${greenHex}${blueHex}`.toUpperCase();
+}
+
+/**
+ * Converts a "#RRGGBB" HEX color into HSL coordinates.
+ *
+ * @param {string} hexColor - Valid HEX color string.
+ * @returns {HslColor} HSL object (hue 0-360, saturation 0-100, lightness 0-100).
+ */
+function hexToHsl(hexColor) {
+  const rgbColor = hexToRgb(hexColor);
+  const redRatio = rgbColor.red / 255;
+  const greenRatio = rgbColor.green / 255;
+  const blueRatio = rgbColor.blue / 255;
+
+  const maxChannel = Math.max(redRatio, greenRatio, blueRatio);
+  const minChannel = Math.min(redRatio, greenRatio, blueRatio);
+  const channelDelta = maxChannel - minChannel;
+  const lightnessRatio = (maxChannel + minChannel) / 2;
+
+  let hueDegrees = 0;
+  let saturationRatio = 0;
+
+  if (channelDelta !== 0) {
+    saturationRatio =
+      lightnessRatio > 0.5
+        ? channelDelta / (2 - maxChannel - minChannel)
+        : channelDelta / (maxChannel + minChannel);
+
+    if (maxChannel === redRatio) {
+      hueDegrees = ((greenRatio - blueRatio) / channelDelta + (greenRatio < blueRatio ? 6 : 0)) * 60;
+    } else if (maxChannel === greenRatio) {
+      hueDegrees = ((blueRatio - redRatio) / channelDelta + 2) * 60;
+    } else {
+      hueDegrees = ((redRatio - greenRatio) / channelDelta + 4) * 60;
+    }
+  }
+
+  return {
+    hue: ((hueDegrees % 360) + 360) % 360,
+    saturation: saturationRatio * 100,
+    lightness: lightnessRatio * 100,
+  };
+}
+
+/**
+ * Helper converting a single HSL hue sector to an sRGB channel ratio [0, 1].
+ *
+ * @param {number} lowerBound - Intermediate lower value p.
+ * @param {number} upperBound - Intermediate upper value q.
+ * @param {number} shiftedHue - Hue fraction shifted for the target channel.
+ * @returns {number} Channel ratio in [0, 1].
+ */
+function hueToRgbChannel(lowerBound, upperBound, shiftedHue) {
+  let normalizedHue = shiftedHue;
+  if (normalizedHue < 0) {
+    normalizedHue += 1;
+  }
+  if (normalizedHue > 1) {
+    normalizedHue -= 1;
+  }
+  if (normalizedHue < 1 / 6) {
+    return lowerBound + (upperBound - lowerBound) * 6 * normalizedHue;
+  }
+  if (normalizedHue < 1 / 2) {
+    return upperBound;
+  }
+  if (normalizedHue < 2 / 3) {
+    return lowerBound + (upperBound - lowerBound) * (2 / 3 - normalizedHue) * 6;
+  }
+  return lowerBound;
+}
+
+/**
+ * Converts HSL coordinates into an uppercase "#RRGGBB" HEX string.
+ *
+ * @param {number} hue - Hue angle in degrees [0, 360).
+ * @param {number} saturation - Saturation percentage [0, 100].
+ * @param {number} lightness - Lightness percentage [0, 100].
+ * @returns {string} Uppercase "#RRGGBB" string.
+ */
+function hslToHex(hue, saturation, lightness) {
+  const normalizedHue = (((hue % 360) + 360) % 360) / 360;
+  const normalizedSaturation = clampNumber(saturation, 0, 100) / 100;
+  const normalizedLightness = clampNumber(lightness, 0, 100) / 100;
+
+  if (normalizedSaturation === 0) {
+    const grayChannel = normalizedLightness * 255;
+    return rgbToHex(grayChannel, grayChannel, grayChannel);
+  }
+
+  const upperBound =
+    normalizedLightness < 0.5
+      ? normalizedLightness * (1 + normalizedSaturation)
+      : normalizedLightness + normalizedSaturation - normalizedLightness * normalizedSaturation;
+  const lowerBound = 2 * normalizedLightness - upperBound;
+
+  const redRatio = hueToRgbChannel(lowerBound, upperBound, normalizedHue + 1 / 3);
+  const greenRatio = hueToRgbChannel(lowerBound, upperBound, normalizedHue);
+  const blueRatio = hueToRgbChannel(lowerBound, upperBound, normalizedHue - 1 / 3);
+
+  return rgbToHex(redRatio * 255, greenRatio * 255, blueRatio * 255);
+}
+
+/**
+ * Linearizes a single 8-bit sRGB color channel according to WCAG 2.1.
+ *
+ * @param {number} channelValue - Channel value in range [0, 255].
+ * @returns {number} Linearized luminance component in [0, 1].
+ */
+function linearizeSrgbChannel(channelValue) {
+  const { srgbThreshold, srgbLinearDivisor, srgbOffset, srgbScale, srgbGamma } =
+    PALETTE_CONFIG.wcagLuminance;
+  const normalizedChannel = clampNumber(channelValue, 0, 255) / 255;
+  if (normalizedChannel <= srgbThreshold) {
+    return normalizedChannel / srgbLinearDivisor;
+  }
+  return Math.pow((normalizedChannel + srgbOffset) / srgbScale, srgbGamma);
+}
+
+/**
+ * Computes WCAG 2.1 relative luminance for a "#RRGGBB" color.
+ *
+ * @param {string} hexColor - Valid HEX color string.
+ * @returns {number} Relative luminance in range [0, 1].
+ */
+function getRelativeLuminance(hexColor) {
+  const rgbColor = hexToRgb(hexColor);
+  const { redWeight, greenWeight, blueWeight } = PALETTE_CONFIG.wcagLuminance;
+  const linearRed = linearizeSrgbChannel(rgbColor.red);
+  const linearGreen = linearizeSrgbChannel(rgbColor.green);
+  const linearBlue = linearizeSrgbChannel(rgbColor.blue);
+  return redWeight * linearRed + greenWeight * linearGreen + blueWeight * linearBlue;
+}
+
+/**
+ * Computes the WCAG 2.1 contrast ratio between two "#RRGGBB" colors.
+ *
+ * @param {string} firstHex - First HEX color string.
+ * @param {string} secondHex - Second HEX color string.
+ * @returns {number} Contrast ratio in range [1, 21].
+ */
+function getContrastRatio(firstHex, secondHex) {
+  const firstLuminance = getRelativeLuminance(firstHex);
+  const secondLuminance = getRelativeLuminance(secondHex);
+  const lighterLuminance = Math.max(firstLuminance, secondLuminance);
+  const darkerLuminance = Math.min(firstLuminance, secondLuminance);
+  const { contrastOffset } = PALETTE_CONFIG.wcagLuminance;
+  return (lighterLuminance + contrastOffset) / (darkerLuminance + contrastOffset);
+}
+
+/**
+ * Selects the WCAG-optimal foreground text color ("#FFFFFF" or "#0F172A")
+ * for a given background HEX color based on relative luminance contrast ratio.
+ *
+ * @param {string} backgroundHex - Background HEX color string.
+ * @returns {string} "#FFFFFF" or "#0F172A".
+ */
+function getContrastText(backgroundHex) {
+  const { lightText, darkText } = PALETTE_CONFIG.contrastCandidates;
+  const contrastWithLight = getContrastRatio(backgroundHex, lightText);
+  const contrastWithDark = getContrastRatio(backgroundHex, darkText);
+  return contrastWithLight >= contrastWithDark ? lightText : darkText;
+}
+
+/**
+ * Generates the 8 UI color tokens from a seed color and theme mode.
+ *
+ * @param {string} seedHex - Seed color in "#RRGGBB" format.
+ * @param {PaletteMode} mode - Theme mode ("dark" or "light").
+ * @returns {PaletteTokens} Generated UI token map.
+ */
+function generatePaletteTokens(seedHex, mode) {
+  const normalizedSeed = normalizeHexColor(seedHex) || PALETTE_CONFIG.defaultSeedHex;
+  const normalizedMode = normalizePaletteMode(mode);
+  const seedHsl = hexToHsl(normalizedSeed);
+  const curve = PALETTE_CONFIG.themeCurves[normalizedMode];
+  const isAchromatic = seedHsl.saturation <= PALETTE_CONFIG.themeCurves.achromaticSaturationThreshold;
+
+  const deriveNeutralHex = (tokenCurve) => {
+    const derivedSaturation = isAchromatic
+      ? 0
+      : Math.min(seedHsl.saturation, tokenCurve.maxSaturation);
+    return hslToHex(seedHsl.hue, derivedSaturation, tokenCurve.lightness);
+  };
+
+  const accentCurve = curve.accent;
+  const accentSaturation = isAchromatic
+    ? seedHsl.saturation
+    : clampNumber(seedHsl.saturation, accentCurve.minSaturation, accentCurve.maxSaturation);
+  const accentLightness = isAchromatic
+    ? clampNumber(
+        seedHsl.lightness,
+        accentCurve.achromaticMinLightness,
+        accentCurve.achromaticMaxLightness
+      )
+    : clampNumber(
+        seedHsl.lightness + accentCurve.lightnessBoost,
+        accentCurve.minLightness,
+        accentCurve.maxLightness
+      );
+
+  let adjustedAccentLightness = accentLightness;
+  let accentHex = hslToHex(seedHsl.hue, accentSaturation, adjustedAccentLightness);
+  let accentTextHex = getContrastText(accentHex);
+
+  const {
+    minimumAccentContrast,
+    maxContrastAdjustSteps,
+    contrastLightnessStep,
+    accentLightnessClampMin,
+    accentLightnessClampMax,
+  } = PALETTE_CONFIG.wcagLuminance;
+  const adjustDirection =
+    accentTextHex === PALETTE_CONFIG.contrastCandidates.lightText
+      ? -contrastLightnessStep
+      : contrastLightnessStep;
+
+  for (let stepIndex = 0; stepIndex < maxContrastAdjustSteps; stepIndex += 1) {
+    if (getContrastRatio(accentHex, accentTextHex) >= minimumAccentContrast) {
+      break;
+    }
+    adjustedAccentLightness = clampNumber(
+      adjustedAccentLightness + adjustDirection,
+      accentLightnessClampMin,
+      accentLightnessClampMax
+    );
+    accentHex = hslToHex(seedHsl.hue, accentSaturation, adjustedAccentLightness);
+    accentTextHex = getContrastText(accentHex);
+  }
+
+  return {
+    bg: deriveNeutralHex(curve.bg),
+    surface: deriveNeutralHex(curve.surface),
+    surfaceHover: deriveNeutralHex(curve.surfaceHover),
+    border: deriveNeutralHex(curve.border),
+    text: deriveNeutralHex(curve.text),
+    textMuted: deriveNeutralHex(curve.textMuted),
+    accent: accentHex,
+    accentText: accentTextHex,
+  };
+}
+
+/**
+ * Formats a Date instance into an ISO 8601 timestamp with local timezone offset
+ * (for example: "2026-12-28T20:00:00+09:00").
+ *
+ * @param {Date} date - Source Date object.
+ * @returns {string} ISO 8601 local timestamp string.
+ */
+function formatIsoLocalTimestamp(date) {
+  const year = padZero(date.getFullYear(), 4);
+  const month = padZero(date.getMonth() + 1, 2);
+  const day = padZero(date.getDate(), 2);
+  const hours = padZero(date.getHours(), 2);
+  const minutes = padZero(date.getMinutes(), 2);
+  const seconds = padZero(date.getSeconds(), 2);
+
+  const offsetMinutesTotal = -date.getTimezoneOffset();
+  const offsetSign = offsetMinutesTotal >= 0 ? "+" : "-";
+  const offsetHours = padZero(Math.floor(Math.abs(offsetMinutesTotal) / 60), 2);
+  const offsetMinutes = padZero(Math.abs(offsetMinutesTotal) % 60, 2);
+
+  return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}${offsetSign}${offsetHours}:${offsetMinutes}`;
+}
+
+/**
+ * Creates a short lowercase alphanumeric random suffix for palette IDs.
+ *
+ * @param {number} length - Number of characters to produce.
+ * @returns {string} Random lowercase alphanumeric string.
+ */
+function createRandomSuffix(length) {
+  const alphabet = PALETTE_CONFIG.idRandomAlphabet;
+  let suffix = "";
+  for (let index = 0; index < length; index += 1) {
+    const randomIndex = Math.floor(Math.random() * alphabet.length);
+    suffix += alphabet.charAt(randomIndex);
+  }
+  return suffix;
+}
+
+/**
+ * Checks whether a value is a valid Date object (safe across JS realms).
+ *
+ * @param {unknown} candidate - Candidate date value.
+ * @returns {boolean} True when candidate is a valid Date instance.
+ */
+function isValidDateInstance(candidate) {
+  return (
+    Object.prototype.toString.call(candidate) === "[object Date]" &&
+    !Number.isNaN(/** @type {Date} */ (candidate).getTime())
+  );
+}
+
+/**
+ * Generates a schema-compliant palette ID ("pal_YYYYMMDD_HHMMSS_rand").
+ *
+ * @param {Date} [date] - Date used for the timestamp segment.
+ * @param {string} [randomSuffix] - Optional fixed suffix for deterministic output.
+ * @returns {string} Formatted palette identifier.
+ */
+function generatePaletteId(date, randomSuffix) {
+  const targetDate = isValidDateInstance(date) ? date : new Date();
+  const datePart = `${padZero(targetDate.getFullYear(), 4)}${padZero(
+    targetDate.getMonth() + 1,
+    2
+  )}${padZero(targetDate.getDate(), 2)}`;
+  const timePart = `${padZero(targetDate.getHours(), 2)}${padZero(
+    targetDate.getMinutes(),
+    2
+  )}${padZero(targetDate.getSeconds(), 2)}`;
+  const suffixPart =
+    typeof randomSuffix === "string" && randomSuffix.length > 0
+      ? randomSuffix
+      : createRandomSuffix(PALETTE_CONFIG.idRandomLength);
+
+  return `${PALETTE_CONFIG.idPrefix}_${datePart}_${timePart}_${suffixPart}`;
+}
+
+/**
+ * Builds the standardized display name for a palette record
+ * (for example: "Poppo Dark #2563EB").
+ *
+ * @param {string} seedHex - Normalized uppercase "#RRGGBB" color.
+ * @param {PaletteMode} mode - Theme mode ("dark" or "light").
+ * @returns {string} Palette display name.
+ */
+function buildPaletteName(seedHex, mode) {
+  const normalizedSeed = normalizeHexColor(seedHex) || PALETTE_CONFIG.defaultSeedHex;
+  const normalizedMode = normalizePaletteMode(mode);
+  const capitalizedMode = normalizedMode === "light" ? "Light" : "Dark";
+  return `Poppo ${capitalizedMode} ${normalizedSeed}`;
+}
+
+/**
+ * Generates a complete, schema v1.0 compliant palette record from a seed color
+ * and theme mode.
+ *
+ * @param {string} seedHex - Seed HEX color string.
+ * @param {PaletteMode} mode - Theme mode ("dark" or "light").
+ * @param {GeneratePaletteOptions} [options] - Optional overrides for deterministic tests.
+ * @returns {PaletteRecord} Complete palette record.
+ */
+function generatePalette(seedHex, mode, options) {
+  const normalizedSeed = normalizeHexColor(seedHex) || PALETTE_CONFIG.defaultSeedHex;
+  const normalizedMode = normalizePaletteMode(mode);
+  const timestamp =
+    options && isValidDateInstance(options.timestamp) ? options.timestamp : new Date();
+  const randomSuffix = options ? options.randomSuffix : undefined;
+
+  return {
+    version: PALETTE_CONFIG.schemaVersion,
+    id: generatePaletteId(timestamp, randomSuffix),
+    name: buildPaletteName(normalizedSeed, normalizedMode),
+    seedHex: normalizedSeed,
+    mode: normalizedMode,
+    tokens: generatePaletteTokens(normalizedSeed, normalizedMode),
+    createdAt: formatIsoLocalTimestamp(timestamp),
+  };
+}
+
+/**
+ * Determines whether two palette records share the same seed color and mode.
+ * Used to avoid storing consecutive duplicate entries in history.
+ *
+ * @param {PaletteRecord | null | undefined} firstRecord - First palette record.
+ * @param {PaletteRecord | null | undefined} secondRecord - Second palette record.
+ * @returns {boolean} True when both records exist and match on (seedHex, mode).
+ */
+function isSamePaletteSeedAndMode(firstRecord, secondRecord) {
+  if (!firstRecord || !secondRecord) {
+    return false;
+  }
+  return firstRecord.seedHex === secondRecord.seedHex && firstRecord.mode === secondRecord.mode;
+}
+
+// === [MODULE EXPORT FOR NODE / TEST ENVIRONMENTS] ===
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    PALETTE_CONFIG,
+    clampNumber,
+    isValidHexColor,
+    normalizeHexColor,
+    normalizePaletteMode,
+    hexToRgb,
+    rgbToHex,
+    hexToHsl,
+    hslToHex,
+    getRelativeLuminance,
+    getContrastRatio,
+    getContrastText,
+    generatePaletteTokens,
+    formatIsoLocalTimestamp,
+    generatePaletteId,
+    buildPaletteName,
+    generatePalette,
+    isSamePaletteSeedAndMode,
+  };
+}
