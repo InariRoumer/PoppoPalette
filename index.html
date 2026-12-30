@@ -2,9 +2,9 @@
 <!--
   @file index.html
   @layer LAYER 3: FORMATTERS & STORAGE, LAYER 4: UI & EVENTS
-  @responsibility Responsive PoppoPalette PWA shell, 5-variant comparison UI, static live UI preview, token grid, CSS/AI/JSON export formatters, and localStorage history persistence with legacy record fallback.
-  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, 5-variant selection, and saved localStorage records.
-  @outputs Live themed UI preview, 5-variant comparison cards, single-token & bulk clipboard exports (CSS / AI prompt / JSON), and persisted PaletteRecord[] history.
+  @responsibility Responsive PoppoPalette PWA shell, 5-variant comparison UI, static live UI preview with WCAG AA warning, per-token color editing & reset controls, CSS/AI/JSON export formatters, and localStorage history persistence with legacy fallback.
+  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, 5-variant selection, per-token color overrides/resets, and saved localStorage records.
+  @outputs Live themed UI preview, 5-variant comparison cards, 8 editable/copyable token cards, bulk clipboard exports (CSS / AI prompt / JSON with overrides), and persisted PaletteRecord[] history.
   @dependencies ./palette-core.js (Layer 1 & Layer 2), ./manifest.json, ./icon.svg, ./sw.js.
 -->
 <html lang="ja">
@@ -584,6 +584,13 @@
       white-space: nowrap;
     }
 
+    .preview-contrast-badge.is-contrast-warning {
+      border-color: #EF4444;
+      background-color: rgba(239, 68, 68, 0.12);
+      color: #EF4444;
+      font-weight: 700;
+    }
+
     .preview-card {
       background-color: var(--app-surface);
       border: 1px solid var(--app-border);
@@ -686,6 +693,41 @@
     }
 
     /* === Token Swatch Grid === */
+    .tokens-panel-header {
+      flex-wrap: wrap;
+      align-items: flex-start;
+    }
+
+    .tokens-heading-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .reset-all-button {
+      min-height: 32px;
+      padding: 5px 10px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      color: var(--app-text);
+      font-size: 0.76rem;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+    }
+
+    .reset-all-button:hover:not(:disabled) {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+    }
+
+    .reset-all-button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
     .token-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -695,32 +737,46 @@
     .token-card {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       width: 100%;
-      min-height: 62px;
-      padding: 10px 12px;
+      min-width: 0;
+      min-height: 64px;
+      padding: 10px;
       border-radius: var(--app-radius-md);
       border: 1px solid var(--app-border);
       background-color: var(--app-bg);
-      text-align: left;
-      transition: background-color 140ms ease, transform 100ms ease, border-color 140ms ease;
+      transition: background-color 140ms ease, border-color 140ms ease;
     }
 
-    .token-card:hover {
-      background-color: var(--app-surface-hover);
+    .token-card.is-customized {
       border-color: var(--app-accent);
     }
 
-    .token-card:active {
-      transform: scale(0.985);
+    .token-picker-label {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.42);
+      overflow: hidden;
+      flex-shrink: 0;
+      cursor: pointer;
     }
 
-    .token-swatch {
-      width: 38px;
-      height: 38px;
-      border-radius: 9px;
-      border: 1px solid rgba(148, 163, 184, 0.35);
-      flex-shrink: 0;
+    .token-picker-label:focus-within {
+      outline: 2px solid var(--app-accent);
+      outline-offset: 2px;
+    }
+
+    .token-color-input {
+      position: absolute;
+      inset: -8px;
+      width: calc(100% + 16px);
+      height: calc(100% + 16px);
+      border: 0;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
     }
 
     .token-meta {
@@ -728,33 +784,95 @@
       flex: 1;
     }
 
-    .token-key {
-      display: block;
-      font-family: var(--font-mono);
-      font-size: 0.82rem;
-      font-weight: 700;
-      color: var(--app-text);
+    .token-key-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
     }
 
-    .token-description {
-      display: block;
-      font-size: 0.74rem;
-      color: var(--app-text-muted);
+    .token-key {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--app-text);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    .token-hex-badge {
+    .token-edited-badge {
+      font-size: 0.66rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background-color: var(--app-accent);
+      color: var(--app-accent-text);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .token-description {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--app-text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+
+    .token-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .token-copy-button {
       font-family: var(--font-mono);
-      font-size: 0.78rem;
+      font-size: 0.74rem;
       font-weight: 600;
       color: var(--app-text);
       background-color: var(--app-surface);
       border: 1px solid var(--app-border);
+      min-height: 32px;
       padding: 4px 8px;
       border-radius: 6px;
-      flex-shrink: 0;
+      white-space: nowrap;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+    }
+
+    .token-copy-button:hover {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+    }
+
+    .token-copy-button:active {
+      transform: scale(0.97);
+    }
+
+    .token-reset-button {
+      min-height: 32px;
+      padding: 4px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--app-border);
+      background-color: transparent;
+      color: var(--app-text-muted);
+      font-size: 0.72rem;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .token-reset-button:hover {
+      background-color: var(--app-surface-hover);
+      color: var(--app-text);
+      border-color: var(--app-accent);
+    }
+
+    [hidden] {
+      display: none !important;
     }
 
     /* === Toast Feedback === */
@@ -1035,9 +1153,14 @@
         </section>
 
         <section class="panel" aria-labelledby="tokens-heading">
-          <div class="panel-header">
-            <h2 class="panel-title" id="tokens-heading">カラートークン一覧</h2>
-            <span class="panel-meta">タップで単体コピー</span>
+          <div class="panel-header tokens-panel-header">
+            <div class="tokens-heading-group">
+              <h2 class="panel-title" id="tokens-heading">カラートークン一覧</h2>
+              <span class="panel-meta">スウォッチで編集 · HEXタップでコピー</span>
+            </div>
+            <button type="button" id="reset-all-overrides-button" class="reset-all-button" disabled>
+              微調整をすべてリセット
+            </button>
           </div>
           <div class="token-grid" id="token-grid"></div>
         </section>
@@ -1079,13 +1202,17 @@
     /**
      * Formats a PaletteRecord into the structured AI prompt text format so other
      * AI agents can parse the UI color palette deterministically.
+     * Adds `customized="true"` only when at least one manual token override exists.
      *
-     * @param {PaletteRecord} paletteRecord - Generated palette record.
+     * @param {PaletteRecord} paletteRecord - Generated or customized palette record.
      * @returns {string} Structured XML-like AI instruction text.
      */
     function formatAiPrompt(paletteRecord) {
       const normalizedVariant = normalizePaletteVariant(paletteRecord.variant);
-      const openingTag = `<ui_color_palette app="${PALETTE_CONFIG.appName}" schema="${paletteRecord.version}" mode="${paletteRecord.mode}" variant="${normalizedVariant}" seed="${paletteRecord.seedHex}">`;
+      const customizedAttribute = hasTokenOverrides(paletteRecord.overrides)
+        ? ' customized="true"'
+        : "";
+      const openingTag = `<ui_color_palette app="${PALETTE_CONFIG.appName}" schema="${paletteRecord.version}" mode="${paletteRecord.mode}" variant="${normalizedVariant}" seed="${paletteRecord.seedHex}"${customizedAttribute}>`;
       const tokenLines = PALETTE_CONFIG.tokenDefinitions.map((definition) => {
         const tokenHex = paletteRecord.tokens[definition.key];
         const keyAndHex = `${definition.key}: ${tokenHex}`.padEnd(
@@ -1098,12 +1225,14 @@
     }
 
     /**
-     * Serializes a PaletteRecord into formatted JSON conforming to schema v1.0.
+     * Serializes a PaletteRecord into formatted JSON conforming to schema v1.0,
+     * including normalized manual token `overrides` (empty object when unedited).
      *
-     * @param {PaletteRecord} paletteRecord - Generated palette record.
+     * @param {PaletteRecord} paletteRecord - Generated or customized palette record.
      * @returns {string} Indented JSON string.
      */
     function formatPaletteJson(paletteRecord) {
+      const normalizedOverrides = sanitizeTokenOverrides(paletteRecord.overrides);
       const schemaOrderedRecord = {
         version: paletteRecord.version,
         id: paletteRecord.id,
@@ -1111,6 +1240,7 @@
         seedHex: paletteRecord.seedHex,
         mode: paletteRecord.mode,
         variant: normalizePaletteVariant(paletteRecord.variant),
+        overrides: normalizedOverrides,
         tokens: {
           bg: paletteRecord.tokens.bg,
           surface: paletteRecord.tokens.surface,
@@ -1128,7 +1258,7 @@
 
     /**
      * Validates that a deserialized object conforms to the PaletteRecord schema.
-     * Accepts legacy records that omit the `variant` field.
+     * Accepts legacy records that omit `variant` or `overrides`.
      *
      * @param {unknown} candidate - Parsed JSON entry to validate.
      * @returns {boolean} True when candidate is a valid PaletteRecord.
@@ -1158,20 +1288,24 @@
     }
 
     /**
-     * Normalizes a validated stored record, filling in `variant: "standard"`
-     * for legacy v1.0 history entries created before STEP-02.
+     * Normalizes a validated stored record, filling in `variant: "standard"` and
+     * `overrides: {}` for legacy v1.0 history entries created before STEP-02/03,
+     * and ensuring the " (Custom)" suffix matches override presence.
      *
      * @param {PaletteRecord} record - Validated record from storage.
-     * @returns {PaletteRecord} Normalized palette record with explicit variant.
+     * @returns {PaletteRecord} Normalized palette record with explicit variant and overrides.
      */
     function normalizeStoredPaletteRecord(record) {
+      const normalizedOverrides = sanitizeTokenOverrides(record.overrides);
+      const isCustomized = Object.keys(normalizedOverrides).length > 0;
       return {
         version: typeof record.version === "string" ? record.version : PALETTE_CONFIG.schemaVersion,
         id: record.id,
-        name: record.name,
+        name: applyCustomNameSuffix(record.name, isCustomized),
         seedHex: normalizeHexColor(record.seedHex) || PALETTE_CONFIG.defaultSeedHex,
         mode: normalizePaletteMode(record.mode),
         variant: normalizePaletteVariant(record.variant),
+        overrides: normalizedOverrides,
         tokens: {
           bg: normalizeHexColor(record.tokens.bg) || record.tokens.bg,
           surface: normalizeHexColor(record.tokens.surface) || record.tokens.surface,
@@ -1205,7 +1339,8 @@
 
     /**
      * Loads saved palette records from persistent localStorage.
-     * Legacy records without a `variant` property default safely to "standard".
+     * Legacy records missing `variant` or `overrides` safely fall back to
+     * `"standard"` and `{}` without throwing.
      *
      * @param {Storage} [storageOverride] - Optional Storage implementation.
      * @returns {PaletteRecord[]} Validated palette records ordered newest first.
@@ -1254,7 +1389,7 @@
 
     /**
      * Prepends a PaletteRecord to history unless the latest stored entry already
-     * has the identical (seedHex, mode, variant) tuple.
+     * has the identical (seedHex, mode, variant, canonical overrides) 4-tuple.
      *
      * @param {PaletteRecord} paletteRecord - Palette record to append.
      * @param {Storage} [storageOverride] - Optional Storage implementation.
@@ -1314,6 +1449,7 @@
       seedHex: PALETTE_CONFIG.defaultSeedHex,
       mode: PALETTE_CONFIG.defaultMode,
       variant: PALETTE_CONFIG.defaultVariant,
+      overrides: {},
       activeExportTab: "ai",
       variants: generatePaletteVariants(PALETTE_CONFIG.defaultSeedHex, PALETTE_CONFIG.defaultMode),
       currentPalette: generatePalette(
@@ -1348,6 +1484,7 @@
       variantGrid: document.getElementById("variant-grid"),
       previewModeLabel: document.getElementById("preview-mode-label"),
       accentContrastBadge: document.getElementById("accent-contrast-badge"),
+      resetAllOverridesButton: document.getElementById("reset-all-overrides-button"),
       tokenGrid: document.getElementById("token-grid"),
       toastBanner: document.getElementById("toast-banner"),
     };
@@ -1487,61 +1624,154 @@
     }
 
     function renderLivePreview(paletteRecord) {
-      const contrastRatio = getContrastRatio(
+      const accentContrastRatio = getContrastRatio(
         paletteRecord.tokens.accentText,
         paletteRecord.tokens.accent
       );
-      const wcagGrade = contrastRatio >= 7 ? "AAA" : contrastRatio >= 4.5 ? "AA" : "AA Large";
+      const textBgContrastRatio = getContrastRatio(
+        paletteRecord.tokens.text,
+        paletteRecord.tokens.bg
+      );
+      const isBelowAa = accentContrastRatio < PALETTE_CONFIG.wcagLuminance.minimumAccentContrast;
+      const wcagGrade =
+        accentContrastRatio >= 7 ? "AAA" : accentContrastRatio >= 4.5 ? "AA" : "AA未満";
 
       domElements.previewModeLabel.textContent = `${paletteRecord.mode} / ${paletteRecord.variant} / ${paletteRecord.seedHex}`;
-      domElements.accentContrastBadge.textContent = `Contrast ${contrastRatio.toFixed(1)}:1 (${wcagGrade})`;
+      domElements.accentContrastBadge.textContent = `Contrast ${accentContrastRatio.toFixed(1)}:1 (${wcagGrade})`;
+      domElements.accentContrastBadge.classList.toggle("is-contrast-warning", isBelowAa);
+      domElements.accentContrastBadge.setAttribute(
+        "title",
+        `accentText/accent: ${accentContrastRatio.toFixed(1)}:1 | text/bg: ${textBgContrastRatio.toFixed(1)}:1`
+      );
     }
 
-    function renderTokenGrid(paletteRecord) {
+    function ensureTokenGridStructure() {
+      if (domElements.tokenGrid.children.length === PALETTE_CONFIG.tokenDefinitions.length) {
+        return;
+      }
+
       const fragment = document.createDocumentFragment();
 
       PALETTE_CONFIG.tokenDefinitions.forEach((definition) => {
-        const hexValue = paletteRecord.tokens[definition.key];
-        const tokenButton = document.createElement("button");
-        tokenButton.type = "button";
-        tokenButton.className = "token-card";
-        tokenButton.setAttribute("data-token-key", definition.key);
-        tokenButton.setAttribute("data-token-hex", hexValue);
-        tokenButton.setAttribute(
+        const tokenCard = document.createElement("div");
+        tokenCard.className = "token-card";
+        tokenCard.setAttribute("data-token-key", definition.key);
+
+        const pickerLabel = document.createElement("label");
+        pickerLabel.className = "token-picker-label";
+        pickerLabel.setAttribute("title", `${definition.key} (${definition.description}) の色を微調整`);
+
+        const pickerInput = document.createElement("input");
+        pickerInput.type = "color";
+        pickerInput.className = "token-color-input";
+        pickerInput.setAttribute("data-token-picker-key", definition.key);
+        pickerInput.setAttribute(
           "aria-label",
-          `${definition.key} (${definition.description}) ${hexValue} をコピー`
+          `${definition.key} (${definition.description}) の色を編集`
         );
+        pickerLabel.appendChild(pickerInput);
 
-        const swatchElement = document.createElement("span");
-        swatchElement.className = "token-swatch";
-        swatchElement.style.backgroundColor = hexValue;
-        swatchElement.setAttribute("aria-hidden", "true");
-
-        const metaContainer = document.createElement("span");
+        const metaContainer = document.createElement("div");
         metaContainer.className = "token-meta";
+
+        const keyRow = document.createElement("div");
+        keyRow.className = "token-key-row";
 
         const keyElement = document.createElement("span");
         keyElement.className = "token-key";
         keyElement.textContent = definition.key;
 
+        const editedBadge = document.createElement("span");
+        editedBadge.className = "token-edited-badge";
+        editedBadge.textContent = "調整済";
+        editedBadge.hidden = true;
+
+        keyRow.appendChild(keyElement);
+        keyRow.appendChild(editedBadge);
+
         const descriptionElement = document.createElement("span");
         descriptionElement.className = "token-description";
         descriptionElement.textContent = definition.description;
 
-        metaContainer.appendChild(keyElement);
+        metaContainer.appendChild(keyRow);
         metaContainer.appendChild(descriptionElement);
 
-        const hexBadgeElement = document.createElement("span");
-        hexBadgeElement.className = "token-hex-badge";
-        hexBadgeElement.textContent = hexValue;
+        const actionsContainer = document.createElement("div");
+        actionsContainer.className = "token-actions";
 
-        tokenButton.appendChild(swatchElement);
-        tokenButton.appendChild(metaContainer);
-        tokenButton.appendChild(hexBadgeElement);
-        fragment.appendChild(tokenButton);
+        const copyButton = document.createElement("button");
+        copyButton.type = "button";
+        copyButton.className = "token-copy-button";
+        copyButton.setAttribute("data-token-copy-key", definition.key);
+
+        const resetButton = document.createElement("button");
+        resetButton.type = "button";
+        resetButton.className = "token-reset-button";
+        resetButton.setAttribute("data-token-reset-key", definition.key);
+        resetButton.setAttribute("aria-label", `${definition.key} の微調整を元に戻す`);
+        resetButton.textContent = "戻す";
+        resetButton.hidden = true;
+
+        actionsContainer.appendChild(copyButton);
+        actionsContainer.appendChild(resetButton);
+
+        tokenCard.appendChild(pickerLabel);
+        tokenCard.appendChild(metaContainer);
+        tokenCard.appendChild(actionsContainer);
+        fragment.appendChild(tokenCard);
       });
 
       domElements.tokenGrid.replaceChildren(fragment);
+    }
+
+    function renderTokenGrid(paletteRecord) {
+      ensureTokenGridStructure();
+      const activeOverrides = sanitizeTokenOverrides(paletteRecord.overrides);
+      const hasAnyOverrides = Object.keys(activeOverrides).length > 0;
+      domElements.resetAllOverridesButton.disabled = !hasAnyOverrides;
+
+      PALETTE_CONFIG.tokenDefinitions.forEach((definition) => {
+        const hexValue = paletteRecord.tokens[definition.key];
+        const isOverridden = Object.prototype.hasOwnProperty.call(activeOverrides, definition.key);
+        const tokenCard = domElements.tokenGrid.querySelector(
+          `.token-card[data-token-key="${definition.key}"]`
+        );
+        if (!tokenCard) {
+          return;
+        }
+
+        tokenCard.classList.toggle("is-customized", isOverridden);
+
+        const pickerLabel = tokenCard.querySelector(".token-picker-label");
+        if (pickerLabel) {
+          pickerLabel.style.backgroundColor = hexValue;
+        }
+
+        const pickerInput = tokenCard.querySelector(".token-color-input");
+        if (pickerInput && pickerInput.value.toUpperCase() !== hexValue) {
+          pickerInput.value = hexValue;
+        }
+
+        const editedBadge = tokenCard.querySelector(".token-edited-badge");
+        if (editedBadge) {
+          editedBadge.hidden = !isOverridden;
+        }
+
+        const copyButton = tokenCard.querySelector(".token-copy-button");
+        if (copyButton) {
+          copyButton.textContent = hexValue;
+          copyButton.setAttribute("data-token-copy-hex", hexValue);
+          copyButton.setAttribute(
+            "aria-label",
+            `${definition.key} (${definition.description}) ${hexValue} をコピー`
+          );
+        }
+
+        const resetButton = tokenCard.querySelector(".token-reset-button");
+        if (resetButton) {
+          resetButton.hidden = !isOverridden;
+        }
+      });
     }
 
     function renderExportPreview(paletteRecord) {
@@ -1662,25 +1892,29 @@
     }
 
     function applySelectedPaletteAndRender() {
-      const selectedRecord =
+      const baseRecord =
         applicationState.variants.find((entry) => entry.variant === applicationState.variant) ||
         applicationState.variants[0];
-      applicationState.currentPalette = selectedRecord;
+      const effectiveRecord = applyTokenOverrides(baseRecord, applicationState.overrides);
+      applicationState.overrides = effectiveRecord.overrides;
+      applicationState.currentPalette = effectiveRecord;
 
-      applyThemeVariables(selectedRecord);
-      renderControlsState(selectedRecord);
+      applyThemeVariables(effectiveRecord);
+      renderControlsState(effectiveRecord);
       renderVariantGrid(applicationState.variants, applicationState.variant);
-      renderLivePreview(selectedRecord);
-      renderTokenGrid(selectedRecord);
-      renderExportPreview(selectedRecord);
+      renderLivePreview(effectiveRecord);
+      renderTokenGrid(effectiveRecord);
+      renderExportPreview(effectiveRecord);
     }
 
-    function updatePaletteAndRender(nextSeedHex, nextMode, nextVariant) {
+    function updatePaletteAndRender(nextSeedHex, nextMode, nextVariant, nextOverrides) {
       applicationState.seedHex = nextSeedHex;
       applicationState.mode = nextMode;
       applicationState.variant = normalizePaletteVariant(
         nextVariant !== undefined ? nextVariant : applicationState.variant
       );
+      applicationState.overrides =
+        nextOverrides !== undefined ? sanitizeTokenOverrides(nextOverrides) : {};
       applicationState.variants = generatePaletteVariants(nextSeedHex, nextMode);
       applySelectedPaletteAndRender();
     }
@@ -1690,7 +1924,7 @@
         const normalizedHex = normalizeHexColor(inputEvent.target.value);
         if (normalizedHex) {
           domElements.seedHexInput.value = normalizedHex;
-          updatePaletteAndRender(normalizedHex, applicationState.mode);
+          updatePaletteAndRender(normalizedHex, applicationState.mode, applicationState.variant, {});
         }
       });
 
@@ -1698,7 +1932,7 @@
         const rawInputValue = inputEvent.target.value.trim();
         const normalizedHex = normalizeHexColor(rawInputValue);
         if (normalizedHex) {
-          updatePaletteAndRender(normalizedHex, applicationState.mode);
+          updatePaletteAndRender(normalizedHex, applicationState.mode, applicationState.variant, {});
         } else {
           domElements.seedHexInput.setAttribute("aria-invalid", "true");
           domElements.hexValidationMessage.textContent = "#RRGGBB 形式（6桁の16進数）で入力してください";
@@ -1726,7 +1960,7 @@
         const presetHex = normalizeHexColor(clickedButton.getAttribute("data-hex") || "");
         if (presetHex) {
           domElements.seedHexInput.value = presetHex;
-          updatePaletteAndRender(presetHex, applicationState.mode);
+          updatePaletteAndRender(presetHex, applicationState.mode, applicationState.variant, {});
         }
       });
 
@@ -1734,7 +1968,7 @@
         modeButton.addEventListener("click", () => {
           const targetMode = normalizePaletteMode(modeButton.getAttribute("data-mode") || "dark");
           if (targetMode !== applicationState.mode) {
-            updatePaletteAndRender(applicationState.seedHex, targetMode);
+            updatePaletteAndRender(applicationState.seedHex, targetMode, applicationState.variant, {});
           }
         });
       });
@@ -1745,22 +1979,60 @@
           return;
         }
         const targetVariant = normalizePaletteVariant(variantCard.getAttribute("data-variant"));
-        if (targetVariant !== applicationState.variant) {
+        if (targetVariant !== applicationState.variant || hasTokenOverrides(applicationState.overrides)) {
           applicationState.variant = targetVariant;
+          applicationState.overrides = {};
+          applySelectedPaletteAndRender();
+        }
+      });
+
+      domElements.tokenGrid.addEventListener("input", (inputEvent) => {
+        const pickerInput = inputEvent.target.closest(".token-color-input");
+        if (!pickerInput) {
+          return;
+        }
+        const tokenKey = pickerInput.getAttribute("data-token-picker-key");
+        const normalizedHex = normalizeHexColor(pickerInput.value);
+        if (tokenKey && normalizedHex) {
+          applicationState.overrides = {
+            ...applicationState.overrides,
+            [tokenKey]: normalizedHex,
+          };
           applySelectedPaletteAndRender();
         }
       });
 
       domElements.tokenGrid.addEventListener("click", (clickEvent) => {
-        const tokenCard = clickEvent.target.closest(".token-card");
-        if (!tokenCard) {
+        const resetButton = clickEvent.target.closest(".token-reset-button");
+        if (resetButton) {
+          const resetKey = resetButton.getAttribute("data-token-reset-key");
+          if (resetKey && Object.prototype.hasOwnProperty.call(applicationState.overrides, resetKey)) {
+            const nextOverrides = { ...applicationState.overrides };
+            delete nextOverrides[resetKey];
+            applicationState.overrides = nextOverrides;
+            applySelectedPaletteAndRender();
+            showToast(`${resetKey} を自動生成値に戻しました`);
+          }
           return;
         }
-        const tokenKey = tokenCard.getAttribute("data-token-key");
-        const tokenHex = tokenCard.getAttribute("data-token-hex");
-        if (tokenKey && tokenHex) {
-          copyTextToClipboard(tokenHex, `${tokenHex} (${tokenKey}) をコピーしました`);
+
+        const copyButton = clickEvent.target.closest(".token-copy-button");
+        if (copyButton) {
+          const tokenKey = copyButton.getAttribute("data-token-copy-key");
+          const tokenHex = copyButton.getAttribute("data-token-copy-hex");
+          if (tokenKey && tokenHex) {
+            copyTextToClipboard(tokenHex, `${tokenHex} (${tokenKey}) をコピーしました`);
+          }
         }
+      });
+
+      domElements.resetAllOverridesButton.addEventListener("click", () => {
+        if (!hasTokenOverrides(applicationState.overrides)) {
+          return;
+        }
+        applicationState.overrides = {};
+        applySelectedPaletteAndRender();
+        showToast("微調整をすべてリセットしました");
       });
 
       domElements.copyCssButton.addEventListener("click", () => {
@@ -1789,11 +2061,12 @@
       });
 
       domElements.saveHistoryButton.addEventListener("click", () => {
-        const freshRecord = generatePalette(
+        const baseFreshRecord = generatePalette(
           applicationState.seedHex,
           applicationState.mode,
           applicationState.variant
         );
+        const freshRecord = applyTokenOverrides(baseFreshRecord, applicationState.overrides);
         applicationState.currentPalette = freshRecord;
         const saveResult = appendPaletteToHistory(freshRecord);
         applicationState.history = saveResult.history;
@@ -1827,8 +2100,14 @@
           const matchedRecord = applicationState.history.find((record) => record.id === restoreId);
           if (matchedRecord) {
             const restoredVariant = normalizePaletteVariant(matchedRecord.variant);
+            const restoredOverrides = sanitizeTokenOverrides(matchedRecord.overrides);
             domElements.seedHexInput.value = matchedRecord.seedHex;
-            updatePaletteAndRender(matchedRecord.seedHex, matchedRecord.mode, restoredVariant);
+            updatePaletteAndRender(
+              matchedRecord.seedHex,
+              matchedRecord.mode,
+              restoredVariant,
+              restoredOverrides
+            );
             showToast(`${matchedRecord.name} を復元しました`);
           }
         }
@@ -1853,7 +2132,8 @@
       updatePaletteAndRender(
         applicationState.seedHex,
         applicationState.mode,
-        applicationState.variant
+        applicationState.variant,
+        applicationState.overrides
       );
       bindEvents();
       registerServiceWorker();

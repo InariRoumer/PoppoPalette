@@ -1,9 +1,9 @@
 /**
  * @file palette-core.js
  * @layer LAYER 1: CONFIG & CONSTANTS, LAYER 2: PURE LOGIC
- * @responsibility Single-seed color conversion, 5-taste UI palette generation, WCAG 2.1 contrast verification, and schema v1.0 record construction.
- * @inputs seedHex (#RRGGBB string), mode ("dark" | "light"), variant ("standard" | "vivid" | "muted" | "soft" | "mono"), optional deterministic timestamp/randomSuffix.
- * @outputs PaletteTokens, PaletteRecord, and ordered 5-item PaletteRecord[] from generatePaletteVariants.
+ * @responsibility Single-seed color conversion, 5-taste UI palette generation, immutable per-token override application, WCAG 2.1 contrast verification, and schema v1.0 record construction.
+ * @inputs seedHex (#RRGGBB string), mode ("dark" | "light"), variant ("standard" | "vivid" | "muted" | "soft" | "mono"), optional overrides map, optional deterministic timestamp/randomSuffix.
+ * @outputs PaletteTokens, PaletteRecord (with normalized overrides), ordered 5-item PaletteRecord[] from generatePaletteVariants, and WCAG contrast metrics.
  * @dependencies None (zero DOM, window, localStorage, or external runtime dependencies; portable 1:1 to TypeScript).
  */
 
@@ -385,6 +385,10 @@ const PALETTE_CONFIG = Object.freeze({
  */
 
 /**
+ * @typedef {Partial<PaletteTokens>} TokenOverrides
+ */
+
+/**
  * @typedef {Object} PaletteRecord
  * @property {string} version - Fixed schema version ("1.0").
  * @property {string} id - Unique identifier ("pal_YYYYMMDD_HHMMSS_rand").
@@ -392,6 +396,7 @@ const PALETTE_CONFIG = Object.freeze({
  * @property {string} seedHex - Normalized uppercase seed color (#RRGGBB).
  * @property {PaletteMode} mode - Theme mode ("dark" or "light").
  * @property {PaletteVariantKey} variant - Palette taste variant key.
+ * @property {TokenOverrides} [overrides] - Manually overridden token entries (empty object when unedited).
  * @property {PaletteTokens} tokens - Complete set of 8 UI color tokens.
  * @property {string} createdAt - ISO 8601 timestamp with local UTC offset.
  */
@@ -996,6 +1001,7 @@ function generatePalette(seedHex, mode, variant = PALETTE_CONFIG.defaultVariant,
     seedHex: normalizedSeed,
     mode: normalizedMode,
     variant: normalizedVariant,
+    overrides: {},
     tokens: generatePaletteTokens(normalizedSeed, normalizedMode, normalizedVariant),
     createdAt: formatIsoLocalTimestamp(timestamp),
   };
@@ -1017,6 +1023,136 @@ function generatePaletteVariants(seedHex, mode, options) {
 }
 
 /**
+ * Filters and normalizes a raw token overrides object so only valid 6-digit HEX
+ * entries belonging to the 8 canonical token keys remain in deterministic order.
+ *
+ * @param {unknown} rawOverrides - Candidate overrides map.
+ * @returns {TokenOverrides} Sanitized uppercase "#RRGGBB" overrides map.
+ */
+function sanitizeTokenOverrides(rawOverrides) {
+  /** @type {TokenOverrides} */
+  const sanitizedOverrides = {};
+  if (!rawOverrides || typeof rawOverrides !== "object") {
+    return sanitizedOverrides;
+  }
+  const sourceRecord = /** @type {Record<string, unknown>} */ (rawOverrides);
+  PALETTE_CONFIG.tokenDefinitions.forEach((definition) => {
+    const candidateValue = sourceRecord[definition.key];
+    if (typeof candidateValue === "string") {
+      const normalizedHex = normalizeHexColor(candidateValue);
+      if (normalizedHex) {
+        sanitizedOverrides[definition.key] = normalizedHex;
+      }
+    }
+  });
+  return sanitizedOverrides;
+}
+
+/**
+ * Checks whether a token overrides object contains at least one valid override.
+ *
+ * @param {unknown} overrides - Candidate overrides map.
+ * @returns {boolean} True when one or more valid token overrides exist.
+ */
+function hasTokenOverrides(overrides) {
+  return Object.keys(sanitizeTokenOverrides(overrides)).length > 0;
+}
+
+/**
+ * Produces a deterministic JSON string representing token overrides in fixed
+ * token definition order for reliable equality comparisons.
+ *
+ * @param {unknown} overrides - Candidate overrides map.
+ * @returns {string} Canonical JSON serialization of overrides (e.g. "{}").
+ */
+function serializeCanonicalOverrides(overrides) {
+  return JSON.stringify(sanitizeTokenOverrides(overrides));
+}
+
+/**
+ * Ensures a palette record name carries the " (Custom)" suffix if and only if
+ * the palette has active token overrides.
+ *
+ * @param {string} paletteName - Base or previously suffixed palette name.
+ * @param {boolean} isCustomized - Whether active token overrides are present.
+ * @returns {string} Normalized palette display name.
+ */
+function applyCustomNameSuffix(paletteName, isCustomized) {
+  const cleanName =
+    typeof paletteName === "string" ? paletteName.replace(/\s+\(Custom\)$/, "") : "";
+  return isCustomized ? `${cleanName} (Custom)` : cleanName;
+}
+
+/**
+ * Immutably applies manual per-token HEX overrides onto a base PaletteRecord.
+ *
+ * - Unknown keys, invalid HEX values, and entries identical to the base token
+ *   value are excluded from `overrides`.
+ * - When `accent` is overridden without an explicit `accentText` override,
+ *   `tokens.accentText` is automatically recalculated via `getContrastText`.
+ * - When `accentText` is explicitly overridden, the user-supplied value wins.
+ *
+ * @param {PaletteRecord} basePalette - Base generated palette record.
+ * @param {TokenOverrides | Record<string, unknown> | null | undefined} overrides - Manual token overrides.
+ * @returns {PaletteRecord} New palette record with merged tokens and normalized overrides.
+ */
+function applyTokenOverrides(basePalette, overrides) {
+  const mergedTokens = {
+    bg: basePalette.tokens.bg,
+    surface: basePalette.tokens.surface,
+    surfaceHover: basePalette.tokens.surfaceHover,
+    border: basePalette.tokens.border,
+    text: basePalette.tokens.text,
+    textMuted: basePalette.tokens.textMuted,
+    accent: basePalette.tokens.accent,
+    accentText: basePalette.tokens.accentText,
+  };
+
+  const candidateOverrides = sanitizeTokenOverrides(overrides);
+  /** @type {TokenOverrides} */
+  const normalizedOverrides = {};
+
+  PALETTE_CONFIG.tokenDefinitions.forEach((definition) => {
+    if (definition.key === "accentText") {
+      return;
+    }
+    const candidateHex = candidateOverrides[definition.key];
+    if (candidateHex && candidateHex !== mergedTokens[definition.key]) {
+      normalizedOverrides[definition.key] = candidateHex;
+      mergedTokens[definition.key] = candidateHex;
+    }
+  });
+
+  const hasAccentOverride = Object.prototype.hasOwnProperty.call(normalizedOverrides, "accent");
+  const autoAccentText = hasAccentOverride
+    ? getContrastText(mergedTokens.accent)
+    : mergedTokens.accentText;
+
+  const candidateAccentText = candidateOverrides.accentText;
+  if (candidateAccentText) {
+    if (candidateAccentText !== autoAccentText) {
+      normalizedOverrides.accentText = candidateAccentText;
+      mergedTokens.accentText = candidateAccentText;
+    } else {
+      mergedTokens.accentText = autoAccentText;
+    }
+  } else if (hasAccentOverride) {
+    mergedTokens.accentText = autoAccentText;
+  }
+
+  const isCustomized = Object.keys(normalizedOverrides).length > 0;
+
+  return {
+    ...basePalette,
+    version: PALETTE_CONFIG.schemaVersion,
+    name: applyCustomNameSuffix(basePalette.name, isCustomized),
+    variant: normalizePaletteVariant(basePalette.variant),
+    overrides: normalizedOverrides,
+    tokens: mergedTokens,
+  };
+}
+
+/**
  * Determines whether two palette records share the same seed color and mode.
  * Retained for backward compatibility.
  *
@@ -1032,12 +1168,13 @@ function isSamePaletteSeedAndMode(firstRecord, secondRecord) {
 }
 
 /**
- * Determines whether two palette records share the exact (seedHex, mode, variant)
- * identity tuple. Legacy records missing `variant` are treated as "standard".
+ * Determines whether two palette records share the exact
+ * (seedHex, mode, variant, canonical overrides) 4-tuple identity.
+ * Legacy records missing `variant` or `overrides` fall back to "standard" and "{}".
  *
  * @param {PaletteRecord | null | undefined} firstRecord - First palette record.
  * @param {PaletteRecord | null | undefined} secondRecord - Second palette record.
- * @returns {boolean} True when both records exist and match on (seedHex, mode, variant).
+ * @returns {boolean} True when both records match on all 4 identity components.
  */
 function isSamePaletteKey(firstRecord, secondRecord) {
   if (!firstRecord || !secondRecord) {
@@ -1046,7 +1183,9 @@ function isSamePaletteKey(firstRecord, secondRecord) {
   return (
     firstRecord.seedHex === secondRecord.seedHex &&
     firstRecord.mode === secondRecord.mode &&
-    normalizePaletteVariant(firstRecord.variant) === normalizePaletteVariant(secondRecord.variant)
+    normalizePaletteVariant(firstRecord.variant) === normalizePaletteVariant(secondRecord.variant) &&
+    serializeCanonicalOverrides(firstRecord.overrides) ===
+      serializeCanonicalOverrides(secondRecord.overrides)
   );
 }
 
@@ -1074,6 +1213,11 @@ if (typeof module !== "undefined" && module.exports) {
     buildPaletteName,
     generatePalette,
     generatePaletteVariants,
+    sanitizeTokenOverrides,
+    hasTokenOverrides,
+    serializeCanonicalOverrides,
+    applyCustomNameSuffix,
+    applyTokenOverrides,
     isSamePaletteSeedAndMode,
     isSamePaletteKey,
   };
