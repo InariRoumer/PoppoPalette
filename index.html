@@ -2,10 +2,10 @@
 <!--
   @file index.html
   @layer LAYER 4: UI & EVENTS
-  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: Classic (6) / Adventure (4) tabbed variant comparison UI with mini UI thumbnail cards, plain-Japanese labels/hints, in-card surprise reroll, 1-line adventure note, reorganized static live UI preview with WCAG AA warning and classic accent auto-adjust note, per-token color editing & reset controls, clipboard actions, and history UI bindings.
-  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, Classic/Adventure tab & variant selection, in-card surprise reroll, per-token color overrides/resets, and saved history records via palette-storage.js.
+  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: local photo/camera color extraction (dominant candidates + 7x7px canvas eyedropper), Classic (6) / Adventure (4) tabbed variant comparison UI with mini UI thumbnail cards, plain-Japanese labels/hints, in-card surprise reroll, 1-line adventure note, reorganized static live UI preview with WCAG AA warning and classic accent auto-adjust note, per-token color editing & reset controls, clipboard actions, and history UI bindings.
+  @inputs User color picker, #RRGGBB text input, quick presets, local photo/camera image files (non-persistent), Dark/Light mode toggle, Classic/Adventure tab & variant selection, in-card surprise reroll, per-token color overrides/resets, and saved history records via palette-storage.js.
   @outputs Live themed UI preview with classic accent auto-adjust note, Classic/Adventure mini UI thumbnail comparison cards, 1-line adventure note, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
-  @dependencies ./styles.css (Layer 4 Styles), ./palette-oklch.js (Layer 2 OKLCH), ./palette-adventure.js (Layer 2 Adventure), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./manifest.json, ./icon.svg, ./sw.js.
+  @dependencies ./styles.css (Layer 4 Styles), ./palette-oklch.js (Layer 2 OKLCH), ./palette-adventure.js (Layer 2 Adventure), ./palette-image-extract.js (Layer 2 Image Extract), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./manifest.json, ./icon.svg, ./sw.js.
 -->
 <html lang="ja">
 <head>
@@ -63,6 +63,44 @@
 
           <span class="field-label">クイックプリセット</span>
           <div class="preset-grid" id="preset-list" role="group" aria-label="クイックプリセット色"></div>
+
+          <span class="field-label">写真から色を拾う</span>
+          <div class="photo-input-grid" role="group" aria-label="写真または画像から色を拾う">
+            <label class="photo-picker-button" for="photo-camera-input">
+              <input
+                type="file"
+                id="photo-camera-input"
+                class="photo-file-input"
+                accept="image/*"
+                capture="environment"
+              >
+              写真を撮る
+            </label>
+            <label class="photo-picker-button" for="photo-library-input">
+              <input
+                type="file"
+                id="photo-library-input"
+                class="photo-file-input"
+                accept="image/*"
+              >
+              写真・スクショから選ぶ
+            </label>
+          </div>
+
+          <div class="photo-extract-panel" id="photo-extract-panel" hidden>
+            <div class="photo-extract-header">
+              <span class="photo-extract-status" id="photo-extract-status" role="status" aria-live="polite"></span>
+              <button type="button" id="photo-extract-close-button" class="photo-close-button">閉じる</button>
+            </div>
+            <p class="photo-privacy-note">※画像はこの端末内だけで処理します。保存も送信もしません</p>
+            <div class="photo-canvas-stage" id="photo-canvas-stage">
+              <div class="photo-canvas-frame">
+                <canvas id="photo-extract-canvas" class="photo-extract-canvas"></canvas>
+                <span class="photo-tap-marker" id="photo-tap-marker" aria-hidden="true" hidden></span>
+              </div>
+            </div>
+            <div class="photo-candidates-grid" id="photo-candidates-grid" role="group" aria-label="写真から抽出した候補色"></div>
+          </div>
 
           <span class="field-label">カラーモード</span>
           <div class="mode-segmented" role="group" aria-label="DarkまたはLightモード切替">
@@ -206,6 +244,8 @@
   <script src="./palette-oklch.js"></script>
   <!-- Layer 2 (Adventure Pure Logic) -->
   <script src="./palette-adventure.js"></script>
+  <!-- Layer 2 (Image Color Extract Pure Logic) -->
+  <script src="./palette-image-extract.js"></script>
   <!-- Layer 1 (Config & Constants) & Layer 2 (Pure Logic) -->
   <script src="./palette-core.js"></script>
   <!-- Layer 3 (Formatters & Storage) -->
@@ -229,6 +269,12 @@
       pickRandomSurpriseVariant,
       getAdventureNote,
     } = globalThis.PoppoPaletteAdventure;
+
+    const {
+      computeScaledDimensions,
+      extractDominantHexColors,
+      sampleAverageHex,
+    } = globalThis.PoppoPaletteImageExtract;
 
     const applicationState = {
       seedHex: PALETTE_CONFIG.defaultSeedHex,
@@ -255,6 +301,14 @@
       toastTimerId: null,
     };
 
+    const photoExtractState = {
+      rgba: null,
+      width: 0,
+      height: 0,
+      candidates: [],
+      selectedCandidateHex: "",
+    };
+
     const domElements = {
       rootElement: document.documentElement,
       metaThemeColor: document.getElementById("meta-theme-color"),
@@ -264,6 +318,15 @@
       seedHexInput: document.getElementById("seed-hex-input"),
       hexValidationMessage: document.getElementById("hex-validation-message"),
       presetList: document.getElementById("preset-list"),
+      photoCameraInput: document.getElementById("photo-camera-input"),
+      photoLibraryInput: document.getElementById("photo-library-input"),
+      photoExtractPanel: document.getElementById("photo-extract-panel"),
+      photoExtractStatus: document.getElementById("photo-extract-status"),
+      photoExtractCloseButton: document.getElementById("photo-extract-close-button"),
+      photoCanvasStage: document.getElementById("photo-canvas-stage"),
+      photoExtractCanvas: document.getElementById("photo-extract-canvas"),
+      photoTapMarker: document.getElementById("photo-tap-marker"),
+      photoCandidatesGrid: document.getElementById("photo-candidates-grid"),
       modeDarkButton: document.getElementById("mode-dark-button"),
       modeLightButton: document.getElementById("mode-light-button"),
       copyCssButton: document.getElementById("copy-css-button"),
@@ -866,6 +929,192 @@
       applySelectedPaletteAndRender();
     }
 
+    function renderPhotoCandidates(candidates, selectedHex) {
+      const fragment = document.createDocumentFragment();
+      candidates.forEach((candidateHex) => {
+        const chipButton = document.createElement("button");
+        chipButton.type = "button";
+        chipButton.className = "photo-candidate-chip";
+        chipButton.setAttribute("data-photo-hex", candidateHex);
+        chipButton.setAttribute("aria-pressed", String(candidateHex === selectedHex));
+        chipButton.setAttribute("aria-label", `写真から抽出した候補色 ${candidateHex} を基準色に適用`);
+
+        const swatchElement = document.createElement("span");
+        swatchElement.className = "photo-candidate-swatch";
+        swatchElement.style.backgroundColor = candidateHex;
+        swatchElement.setAttribute("aria-hidden", "true");
+
+        const hexElement = document.createElement("span");
+        hexElement.className = "photo-candidate-hex";
+        hexElement.textContent = candidateHex;
+
+        chipButton.appendChild(swatchElement);
+        chipButton.appendChild(hexElement);
+        fragment.appendChild(chipButton);
+      });
+      domElements.photoCandidatesGrid.replaceChildren(fragment);
+    }
+
+    function showPhotoLoadError() {
+      photoExtractState.rgba = null;
+      photoExtractState.width = 0;
+      photoExtractState.height = 0;
+      photoExtractState.candidates = [];
+      photoExtractState.selectedCandidateHex = "";
+      domElements.photoExtractCanvas.width = 0;
+      domElements.photoExtractCanvas.height = 0;
+      domElements.photoCanvasStage.hidden = true;
+      domElements.photoTapMarker.hidden = true;
+      domElements.photoCandidatesGrid.replaceChildren();
+      domElements.photoExtractStatus.textContent =
+        "この画像は読み込めませんでした。JPEGかPNGで試してください";
+      domElements.photoExtractPanel.hidden = false;
+    }
+
+    function closePhotoExtractPanel() {
+      photoExtractState.rgba = null;
+      photoExtractState.width = 0;
+      photoExtractState.height = 0;
+      photoExtractState.candidates = [];
+      photoExtractState.selectedCandidateHex = "";
+      domElements.photoExtractCanvas.width = 0;
+      domElements.photoExtractCanvas.height = 0;
+      domElements.photoTapMarker.hidden = true;
+      domElements.photoCanvasStage.hidden = false;
+      domElements.photoExtractStatus.textContent = "";
+      domElements.photoCandidatesGrid.replaceChildren();
+      domElements.photoExtractPanel.hidden = true;
+    }
+
+    function handlePhotoFileSelected(inputElement) {
+      const selectedFile = inputElement.files && inputElement.files[0];
+      inputElement.value = "";
+      if (!selectedFile) {
+        return;
+      }
+
+      const objectUrl = URL.createObjectURL(selectedFile);
+      const imageElement = new Image();
+
+      imageElement.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        const scaled = computeScaledDimensions(
+          imageElement.naturalWidth,
+          imageElement.naturalHeight,
+          560
+        );
+        if (scaled.width <= 0 || scaled.height <= 0) {
+          showPhotoLoadError();
+          return;
+        }
+
+        const canvas = domElements.photoExtractCanvas;
+        canvas.width = scaled.width;
+        canvas.height = scaled.height;
+        const context =
+          canvas.getContext("2d", { willReadFrequently: true }) || canvas.getContext("2d");
+        if (!context) {
+          showPhotoLoadError();
+          return;
+        }
+
+        let imageData;
+        try {
+          context.clearRect(0, 0, scaled.width, scaled.height);
+          context.drawImage(imageElement, 0, 0, scaled.width, scaled.height);
+          imageData = context.getImageData(0, 0, scaled.width, scaled.height);
+        } catch (_canvasError) {
+          showPhotoLoadError();
+          return;
+        }
+
+        const candidates = extractDominantHexColors(
+          imageData.data,
+          scaled.width,
+          scaled.height,
+          { maxColors: 5 }
+        );
+
+        photoExtractState.rgba = imageData.data;
+        photoExtractState.width = scaled.width;
+        photoExtractState.height = scaled.height;
+        photoExtractState.candidates = candidates;
+
+        domElements.photoExtractPanel.hidden = false;
+        domElements.photoCanvasStage.hidden = false;
+        domElements.photoTapMarker.hidden = true;
+
+        if (candidates.length > 0) {
+          const initialHex = candidates[0];
+          photoExtractState.selectedCandidateHex = initialHex;
+          renderPhotoCandidates(candidates, initialHex);
+          domElements.photoExtractStatus.textContent = `候補を${candidates.length}色出しました。写真をタップしても拾えます`;
+          domElements.seedHexInput.value = initialHex;
+          updatePaletteAndRender(initialHex, applicationState.mode, applicationState.variant, {});
+        } else {
+          photoExtractState.selectedCandidateHex = "";
+          renderPhotoCandidates([], "");
+          domElements.photoExtractStatus.textContent =
+            "色を抽出できませんでした。写真をタップするか別の画像を試してください";
+        }
+      };
+
+      imageElement.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        showPhotoLoadError();
+      };
+
+      imageElement.src = objectUrl;
+    }
+
+    function handlePhotoCanvasClick(clickEvent) {
+      if (
+        !photoExtractState.rgba ||
+        photoExtractState.width <= 0 ||
+        photoExtractState.height <= 0
+      ) {
+        return;
+      }
+
+      const canvasRect = domElements.photoExtractCanvas.getBoundingClientRect();
+      if (canvasRect.width <= 0 || canvasRect.height <= 0) {
+        return;
+      }
+
+      const relativeX = (clickEvent.clientX - canvasRect.left) / canvasRect.width;
+      const relativeY = (clickEvent.clientY - canvasRect.top) / canvasRect.height;
+      const canvasX = Math.max(
+        0,
+        Math.min(photoExtractState.width - 1, Math.floor(relativeX * photoExtractState.width))
+      );
+      const canvasY = Math.max(
+        0,
+        Math.min(photoExtractState.height - 1, Math.floor(relativeY * photoExtractState.height))
+      );
+
+      const sampledHex = sampleAverageHex(
+        photoExtractState.rgba,
+        photoExtractState.width,
+        photoExtractState.height,
+        canvasX,
+        canvasY,
+        3
+      );
+      if (!sampledHex) {
+        return;
+      }
+
+      photoExtractState.selectedCandidateHex = "";
+      renderPhotoCandidates(photoExtractState.candidates, "");
+      domElements.photoTapMarker.style.left = `${((canvasX + 0.5) / photoExtractState.width) * 100}%`;
+      domElements.photoTapMarker.style.top = `${((canvasY + 0.5) / photoExtractState.height) * 100}%`;
+      domElements.photoTapMarker.style.backgroundColor = sampledHex;
+      domElements.photoTapMarker.hidden = false;
+      domElements.photoExtractStatus.textContent = `写真から ${sampledHex} を拾いました。別の場所もタップできます`;
+      domElements.seedHexInput.value = sampledHex;
+      updatePaletteAndRender(sampledHex, applicationState.mode, applicationState.variant, {});
+    }
+
     function bindEvents() {
       domElements.seedColorPicker.addEventListener("input", (inputEvent) => {
         const normalizedHex = normalizeHexColor(inputEvent.target.value);
@@ -909,6 +1158,36 @@
           domElements.seedHexInput.value = presetHex;
           updatePaletteAndRender(presetHex, applicationState.mode, applicationState.variant, {});
         }
+      });
+
+      [domElements.photoCameraInput, domElements.photoLibraryInput].forEach((fileInput) => {
+        fileInput.addEventListener("change", () => {
+          handlePhotoFileSelected(fileInput);
+        });
+      });
+
+      domElements.photoExtractCloseButton.addEventListener("click", () => {
+        closePhotoExtractPanel();
+      });
+
+      domElements.photoExtractCanvas.addEventListener("click", (clickEvent) => {
+        handlePhotoCanvasClick(clickEvent);
+      });
+
+      domElements.photoCandidatesGrid.addEventListener("click", (clickEvent) => {
+        const candidateChip = clickEvent.target.closest(".photo-candidate-chip");
+        if (!candidateChip) {
+          return;
+        }
+        const candidateHex = normalizeHexColor(candidateChip.getAttribute("data-photo-hex") || "");
+        if (!candidateHex) {
+          return;
+        }
+        photoExtractState.selectedCandidateHex = candidateHex;
+        domElements.photoTapMarker.hidden = true;
+        renderPhotoCandidates(photoExtractState.candidates, candidateHex);
+        domElements.seedHexInput.value = candidateHex;
+        updatePaletteAndRender(candidateHex, applicationState.mode, applicationState.variant, {});
       });
 
       [domElements.modeDarkButton, domElements.modeLightButton].forEach((modeButton) => {

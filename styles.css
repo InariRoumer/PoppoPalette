@@ -1,7 +1,7 @@
 /**
  * @file styles.css
  * @layer LAYER 4 (Styles)
- * @responsibility Visual styling, responsive 2-column/1-column layout, Classic (6) / Adventure (4) tabbed variant grid with mini UI thumbnail cards and in-card surprise reroll slot, 1-line adventure note banner, static live UI preview with classic accent auto-adjust note, 44px disclosure toggle sizing, per-token color editor controls, and toast presentation for PoppoPalette.
+ * @responsibility Visual styling, responsive 2-column/1-column layout, local photo/camera color extraction panel and 5-column candidate chips, Classic (6) / Adventure (4) tabbed variant grid with mini UI thumbnail cards and in-card surprise reroll slot, 1-line adventure note banner, static live UI preview with classic accent auto-adjust note, 44px disclosure toggle sizing, per-token color editor controls, and toast presentation for PoppoPalette.
  * @inputs Dynamic CSS custom properties (--app-bg, --app-surface, --app-surface-hover, --app-border, --app-text, --app-text-muted, --app-accent, --app-accent-text, --app-shadow) set by index.html Layer 4.
  * @outputs Styled layout and component visuals for index.html with zero external stylesheets or web fonts.
  * @dependencies None (consumed by ./index.html via relative link ./styles.css).
@@ -259,6 +259,202 @@
     .preset-swatch[aria-pressed="true"] {
       border-color: var(--app-text);
       box-shadow: inset 0 0 0 2px var(--app-surface);
+    }
+
+    /* === Photo Color Extraction === */
+    .photo-input-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .photo-picker-button {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 8px 10px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      color: var(--app-text);
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-align: center;
+      line-height: 1.25;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .photo-picker-button:hover {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+    }
+
+    .photo-picker-button:focus-within {
+      outline: 2px solid var(--app-accent);
+      outline-offset: 2px;
+    }
+
+    .photo-file-input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .photo-extract-panel {
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: var(--app-radius-md);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+    }
+
+    .photo-extract-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .photo-extract-status {
+      flex: 1;
+      min-width: 0;
+      font-size: 0.78rem;
+      font-weight: 600;
+      line-height: 1.35;
+      color: var(--app-text);
+    }
+
+    .photo-close-button {
+      flex-shrink: 0;
+      min-height: 36px;
+      min-width: 56px;
+      padding: 0 12px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-surface);
+      color: var(--app-text);
+      font-size: 0.76rem;
+      font-weight: 600;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .photo-close-button:hover {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+    }
+
+    .photo-privacy-note {
+      margin: 6px 0 10px;
+      font-size: 0.72rem;
+      line-height: 1.4;
+      color: var(--app-text-muted);
+    }
+
+    .photo-canvas-stage {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 4px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-surface);
+      overflow: hidden;
+    }
+
+    .photo-canvas-frame {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+      line-height: 0;
+    }
+
+    .photo-extract-canvas {
+      display: block;
+      max-width: 100%;
+      max-height: 42vh;
+      width: auto;
+      height: auto;
+      border-radius: 6px;
+      cursor: crosshair;
+      touch-action: manipulation;
+    }
+
+    .photo-tap-marker {
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 0 0 2px #0F172A, 0 2px 6px rgba(0, 0, 0, 0.35);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .photo-candidates-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .photo-candidate-chip {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      width: 100%;
+      min-width: 0;
+      min-height: 44px;
+      padding: 5px 2px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-surface);
+      color: var(--app-text);
+      transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .photo-candidate-chip:hover {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+    }
+
+    .photo-candidate-chip[aria-pressed="true"] {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+      box-shadow: 0 0 0 1px var(--app-accent);
+    }
+
+    .photo-candidate-swatch {
+      display: block;
+      width: 100%;
+      max-width: 32px;
+      height: 18px;
+      border-radius: 4px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+    }
+
+    .photo-candidate-hex {
+      display: block;
+      max-width: 100%;
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      line-height: 1.1;
+      color: var(--app-text-muted);
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .mode-segmented {

@@ -1,4 +1,4 @@
-# PoppoPalette Architecture (v1.4 / Schema v1.0)
+# PoppoPalette Architecture (v1.5 / Schema v1.0)
 
 > **For AI Agents**: Read this 1-page blueprint first before modifying code or porting modules to **HatoSta (Tauri / TypeScript)**. PoppoPalette is a zero-dependency Vanilla HTML/CSS/JS PWA with strict unidirectional layering.
 
@@ -8,12 +8,13 @@
 
 - `palette-oklch.js` — **Layer 2 (OKLCH Pure Logic)**. OKLCH ↔ sRGB conversion with gamut chroma clamping, `>= 3.0:1` accent-vs-surface solver, and `"paper"` (`紙とインク`) 8-token generator. Zero DOM/storage refs; exposed via `globalThis.PoppoPaletteOklch` / `module.exports`.
 - `palette-adventure.js` — **Layer 2 (Adventure Pure Logic)**. Deterministic OKLCH adventure plans (`adv_complement`, `adv_invert`, `adv_bold`, `adv_surprise_a*_b*_c*`), hue-collision guard, weighted surprise picker, achromatic partner hues, and 1-line Japanese explanation notes. Depends only on `./palette-oklch.js`; exposed via `globalThis.PoppoPaletteAdventure` / `module.exports`.
+- `palette-image-extract.js` — **Layer 2 (Image Color Extract Pure Logic)**. Deterministic downscale sizing (`computeScaledDimensions`), OKLab farthest-point + k-means dominant color extraction (`extractDominantHexColors`), and 7×7px linear-RGB eyedropper sampling (`sampleAverageHex`). Zero DOM/canvas/storage refs; exposed via `globalThis.PoppoPaletteImageExtract` / `module.exports`.
 - `palette-core.js` — **Layer 1 (Config & Constants)** + **Layer 2 (Pure Logic)**. 6 classic tastes (5 HSL + `"paper"`) plus adventure delegation (`"adv_*"`), immutable `applyTokenOverrides`, WCAG 2.1 helpers, and schema v1.0 record builders. Zero DOM/storage refs.
 - `palette-storage.js` — **Layer 3 (Formatters & Storage)**. DOM-free CSS/AI/JSON serializers and `localStorage` history adapter (`globalThis.PoppoPaletteStorage` / `module.exports`). Depends only on `./palette-core.js`.
-- `index.html` — PWA HTML shell and **Layer 4 (UI & Events)** (Classic 6 / Adventure 4 switch tabs, surprise reroll, 1-line adventure note, static live UI preview with AA warning, per-token editor/reset). Loads `./styles.css`, `./palette-oklch.js`, `./palette-adventure.js`, `./palette-core.js`, `./palette-storage.js`.
-- `styles.css` — **Layer 4 (Styles)**. Responsive 2-column/1-column layouts, Classic (3×2 / 2×3) and Adventure (2×2) grids, tab/note styling, and `--app-*` token consumption.
+- `index.html` — PWA HTML shell and **Layer 4 (UI & Events)** (local photo/camera color extraction feeding `seedHex`, Classic 6 / Adventure 4 mini-thumbnail tabs, in-card surprise reroll, 1-line adventure note, static live UI preview with AA warning & classic accent adjust note, per-token editor/reset). Loads `./styles.css`, `./palette-oklch.js`, `./palette-adventure.js`, `./palette-image-extract.js`, `./palette-core.js`, `./palette-storage.js`.
+- `styles.css` — **Layer 4 (Styles)**. Responsive 2-column/1-column layouts, photo extraction panel & 5-column candidate chips, Classic (3×2 / 2×3) and Adventure (2×2) mini-thumbnail grids, tab/note styling, and `--app-*` token consumption.
 - `manifest.json` — PWA Web App Manifest (`standalone`, relative `./` paths).
-- `sw.js` — Offline-first Service Worker (`CACHE_NAME = "poppopalette-v1.4.0"`). Pre-caches all local static assets (including `./palette-adventure.js`) and evicts stale caches on `activate`.
+- `sw.js` — Offline-first Service Worker (`CACHE_NAME = "poppopalette-v1.5.0"`). Pre-caches all local static assets (including `./palette-image-extract.js`) and evicts stale caches on `activate`.
 - `icon.svg` — Scalable vector icon (`any` / `maskable`).
 - `ARCHITECTURE.md` — This design map.
 
@@ -21,19 +22,21 @@
 
 ## 2. Four-Layer Architecture & Dependency Rules
 
-Dependencies flow strictly **downward only** (`index.html [L4] → palette-storage.js [L3] → palette-core.js [L1/L2] → palette-adventure.js [L2] → palette-oklch.js [L2]`):
+Dependencies flow strictly **downward only** (`index.html [L4] → palette-storage.js [L3] → palette-core.js [L1/L2] → palette-adventure.js [L2] → palette-oklch.js [L2]`, and `index.html [L4] → palette-image-extract.js [L2]`):
 
 1. **`LAYER 1: CONFIG & CONSTANTS`** (`palette-core.js`) — `PALETTE_VARIANTS` (6 classic tastes) and `PALETTE_CONFIG` (schema v1.0 constants, WCAG thresholds, curves, 8 token definitions, quick presets).
-2. **`LAYER 2: PURE LOGIC`** (`palette-core.js` → `palette-adventure.js` → `palette-oklch.js`) — 0 references to `document`, `window`, or `localStorage`. `palette-core.js` delegates `"paper"` to `palette-oklch.js` and `"adv_*"` to `palette-adventure.js`.
+2. **`LAYER 2: PURE LOGIC`** (`palette-core.js` → `palette-adventure.js` → `palette-oklch.js`; standalone `palette-image-extract.js`) — 0 references to `document`, `window`, or `localStorage`. `palette-core.js` delegates `"paper"` to `palette-oklch.js` and `"adv_*"` to `palette-adventure.js`.
 3. **`LAYER 3: FORMATTERS & STORAGE`** (`palette-storage.js`) — 0 references to `document`. Serializes CSS/AI/JSON, deduplicates consecutive saves by 4-tuple `(seedHex, mode, variant, canonical overrides)`, and falls back legacy/unknown `variant` or missing `overrides` to `"standard"` / `{}`.
-4. **`LAYER 4: UI & EVENTS`** (`index.html` + `styles.css`) — Manages `applicationState`, Classic/Adventure tabs, surprise reroll, 1-line note banner, static preview, per-token pickers/resets, clipboard, and history restore with automatic tab synchronization.
+4. **`LAYER 4: UI & EVENTS`** (`index.html` + `styles.css`) — Manages `applicationState`, non-persistent local photo canvas extraction (`seedHex` input only), Classic/Adventure tabs, in-card surprise reroll, 1-line note banner, static preview, per-token pickers/resets, clipboard, and history restore with automatic tab synchronization.
 
 ---
 
 ## 3. Data Flow
 
 ```text
-User Input (Seed / Dark-Light / Classic-Adventure Tab / Variant Card / Reroll / Per-Token Picker / Reset)
+Local Photo/Camera (non-persistent Canvas RGBA) -> [L2: palette-image-extract.js] -> picked seedHex
+                                                                                         │
+User Input (Seed / Dark-Light / Tab / Variant Card / Reroll / Per-Token Picker / Reset) ─┴─► [L4: index.html]
   │
   ▼ [Layer 4: index.html]
 normalizeHexColor + normalizePaletteMode + normalizePaletteVariant (classic 6 or adv_*)
@@ -86,9 +89,10 @@ Preserve exact key names and casing for HatoSta compatibility:
 
 ## 5. HatoSta (Tauri / TypeScript) Porting Guide
 
-- **Direct 1:1 Port (`palette-oklch.js`, `palette-adventure.js`, `palette-core.js` → `src/core/*.ts`)**:
+- **Direct 1:1 Port (`palette-oklch.js`, `palette-adventure.js`, `palette-image-extract.js`, `palette-core.js` → `src/core/*.ts`)**:
   - **OKLCH**: `OKLCH_CONFIG`, `OklchColor`, `hexToOklch`, `oklchToHex`, `adjustAccentForSurfaceContrast`, `generatePaperTokens`
   - **Adventure**: `ADVENTURE_CONFIG`, `ADVENTURE_STATIC_VARIANTS`, `SURPRISE_KEY_PATTERN`, `isSurpriseVariant`, `isAdventureVariant`, `getAdventureVariantDefinition`, `isValidSurprisePair`, `parseSurpriseVariant`, `getValidSurpriseVariants`, `pickRandomSurpriseVariant`, `generateAdventureTokens`, `getAdventureNote`
+  - **Image Extract**: `IMAGE_EXTRACT_CONFIG`, `computeScaledDimensions`, `extractDominantHexColors`, `sampleAverageHex`
   - **Core**: `PALETTE_VARIANTS`, `PALETTE_CONFIG`, `generatePalette`, `generatePaletteVariants`, `generateAdventurePaletteVariants`, `applyTokenOverrides`, `normalizePaletteVariant`, `isAdventureVariantKey`, `getContrastRatio`, `getContrastText`, `isSamePaletteKey`
 - **Portable Serializers (`palette-storage.js` → `src/core/palette-formatters.ts`)**: `formatCssVariables`, `formatAiPrompt`, `formatPaletteJson`, `isValidPaletteRecord`, `normalizeStoredPaletteRecord`.
 - **Replace in Tauri**: `palette-storage.js` `localStorage` adapters → Tauri store/SQLite; `index.html` Layer 4, `styles.css`, `sw.js` → HatoSta UI.
