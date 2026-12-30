@@ -1,12 +1,205 @@
 /**
- * PoppoPalette Core Module
- *
- * Contains Layer 1 (Config & Constants) and Layer 2 (Pure Logic).
- * Designed with zero DOM / browser runtime dependencies so this file can be
- * ported directly to TypeScript inside the future HatoSta (Tauri) desktop app.
+ * @file palette-core.js
+ * @layer LAYER 1: CONFIG & CONSTANTS, LAYER 2: PURE LOGIC
+ * @responsibility Single-seed color conversion, 5-taste UI palette generation, WCAG 2.1 contrast verification, and schema v1.0 record construction.
+ * @inputs seedHex (#RRGGBB string), mode ("dark" | "light"), variant ("standard" | "vivid" | "muted" | "soft" | "mono"), optional deterministic timestamp/randomSuffix.
+ * @outputs PaletteTokens, PaletteRecord, and ordered 5-item PaletteRecord[] from generatePaletteVariants.
+ * @dependencies None (zero DOM, window, localStorage, or external runtime dependencies; portable 1:1 to TypeScript).
  */
 
 // === [LAYER 1: CONFIG & CONSTANTS] ===
+
+/**
+ * Fixed-order definitions for the 5 palette taste variants.
+ * Each variant tunes neutral surface tinting, background lightness offset, and
+ * accent saturation/lightness envelopes while preserving WCAG readability.
+ */
+const PALETTE_VARIANTS = Object.freeze([
+  Object.freeze({
+    /** Standard baseline matching PoppoPalette v1.0 balance. */
+    key: "standard",
+    label: "標準",
+    title: "Standard",
+    description: "現行v1.0準拠のバランス基準",
+    dark: Object.freeze({
+      /** Neutral surfaces keep the baseline v1.0 subtle hue tint (1.0x) and lightness (0 offset). */
+      surfaceTintMultiplier: 1.0,
+      surfaceLightnessOffset: 0,
+      accent: Object.freeze({
+        saturationBoost: 0,
+        minSaturation: 50,
+        maxSaturation: 92,
+        lightnessBoost: 3,
+        minLightness: 52,
+        maxLightness: 62,
+        achromaticMinLightness: 58,
+        achromaticMaxLightness: 70,
+      }),
+    }),
+    light: Object.freeze({
+      surfaceTintMultiplier: 1.0,
+      surfaceLightnessOffset: 0,
+      accent: Object.freeze({
+        saturationBoost: 0,
+        minSaturation: 50,
+        maxSaturation: 92,
+        lightnessBoost: 0,
+        minLightness: 38,
+        maxLightness: 49,
+        achromaticMinLightness: 30,
+        achromaticMaxLightness: 42,
+      }),
+    }),
+  }),
+  Object.freeze({
+    /** High-chroma accent (72%-96%) paired with crisper, lower-tint surfaces for strong contrast. */
+    key: "vivid",
+    label: "ビビッド",
+    title: "Vivid",
+    description: "高彩度アクセントと引き締まった面の対比",
+    dark: Object.freeze({
+      /** Slightly deeper neutral surfaces with reduced tint so the vivid accent pops strongly. */
+      surfaceTintMultiplier: 0.65,
+      surfaceLightnessOffset: -1.5,
+      accent: Object.freeze({
+        saturationBoost: 16,
+        minSaturation: 76,
+        maxSaturation: 96,
+        lightnessBoost: 5,
+        minLightness: 52,
+        maxLightness: 62,
+        achromaticMinLightness: 68,
+        achromaticMaxLightness: 78,
+      }),
+    }),
+    light: Object.freeze({
+      /** Cleaner, lower-tint backdrop so high-saturation accent carries maximum visual punch. */
+      surfaceTintMultiplier: 0.55,
+      surfaceLightnessOffset: 0.5,
+      accent: Object.freeze({
+        saturationBoost: 16,
+        minSaturation: 76,
+        maxSaturation: 96,
+        lightnessBoost: -2,
+        minLightness: 36,
+        maxLightness: 48,
+        achromaticMinLightness: 22,
+        achromaticMaxLightness: 32,
+      }),
+    }),
+  }),
+  Object.freeze({
+    /** Smoky low-saturation accent (26%-46%) and softened surface contrast for a calm editorial mood. */
+    key: "muted",
+    label: "くすみ",
+    title: "Muted",
+    description: "彩度を抑えたスモーキーな落ち着き",
+    dark: Object.freeze({
+      /** Slightly lifted charcoal surfaces with restrained tint for a smoky dark canvas. */
+      surfaceTintMultiplier: 0.65,
+      surfaceLightnessOffset: 1.5,
+      accent: Object.freeze({
+        saturationBoost: -35,
+        minSaturation: 26,
+        maxSaturation: 44,
+        lightnessBoost: 0,
+        minLightness: 50,
+        maxLightness: 60,
+        achromaticMinLightness: 50,
+        achromaticMaxLightness: 58,
+      }),
+    }),
+    light: Object.freeze({
+      /** Slightly muted off-white canvas paired with dusty mid-dark accent tones. */
+      surfaceTintMultiplier: 0.6,
+      surfaceLightnessOffset: -1.5,
+      accent: Object.freeze({
+        saturationBoost: -35,
+        minSaturation: 26,
+        maxSaturation: 44,
+        lightnessBoost: -3,
+        minLightness: 36,
+        maxLightness: 46,
+        achromaticMinLightness: 38,
+        achromaticMaxLightness: 46,
+      }),
+    }),
+  }),
+  Object.freeze({
+    /** Pastel-leaning higher lightness and moderate saturation while preserving dark-ink WCAG readability. */
+    key: "soft",
+    label: "やわらか",
+    title: "Soft",
+    description: "明度を高めたパステル寄りの優しい印象",
+    dark: Object.freeze({
+      /** Gently lifted and slightly richer hue-tinted surfaces paired with luminous pastel accents. */
+      surfaceTintMultiplier: 1.25,
+      surfaceLightnessOffset: 1.8,
+      accent: Object.freeze({
+        saturationBoost: -18,
+        minSaturation: 44,
+        maxSaturation: 66,
+        lightnessBoost: 20,
+        minLightness: 70,
+        maxLightness: 80,
+        achromaticMinLightness: 76,
+        achromaticMaxLightness: 86,
+      }),
+    }),
+    light: Object.freeze({
+      /** Softly tinted light canvas with high-lightness pastel accent paired with dark ink (#0F172A). */
+      surfaceTintMultiplier: 1.35,
+      surfaceLightnessOffset: 0.5,
+      accent: Object.freeze({
+        saturationBoost: -16,
+        minSaturation: 46,
+        maxSaturation: 68,
+        lightnessBoost: 24,
+        minLightness: 74,
+        maxLightness: 82,
+        achromaticMinLightness: 76,
+        achromaticMaxLightness: 84,
+      }),
+    }),
+  }),
+  Object.freeze({
+    /** Near-achromatic palette (0%-14% saturation) retaining only a subtle whisper of the seed hue. */
+    key: "mono",
+    label: "モノトーン寄り",
+    title: "Mono",
+    description: "基準色の色相をわずかに残す無彩色ベース",
+    dark: Object.freeze({
+      /** Minimal hue tint (<= 8% saturation) with crisp pale silver-tinted accent and dark ink. */
+      surfaceTintMultiplier: 0.35,
+      surfaceLightnessOffset: -0.5,
+      accent: Object.freeze({
+        saturationBoost: -68,
+        minSaturation: 6,
+        maxSaturation: 12,
+        lightnessBoost: 16,
+        minLightness: 68,
+        maxLightness: 78,
+        achromaticMinLightness: 70,
+        achromaticMaxLightness: 80,
+      }),
+    }),
+    light: Object.freeze({
+      /** Minimal hue tint with deep charcoal-tinted monochrome accent and white ink. */
+      surfaceTintMultiplier: 0.3,
+      surfaceLightnessOffset: 0,
+      accent: Object.freeze({
+        saturationBoost: -68,
+        minSaturation: 6,
+        maxSaturation: 12,
+        lightnessBoost: -20,
+        minLightness: 20,
+        maxLightness: 30,
+        achromaticMinLightness: 18,
+        achromaticMaxLightness: 28,
+      }),
+    }),
+  }),
+]);
 
 /**
  * Application-wide immutable configuration, schema constants, and color tuning
@@ -18,12 +211,14 @@ const PALETTE_CONFIG = Object.freeze({
   schemaVersion: "1.0",
   defaultSeedHex: "#2563EB",
   defaultMode: "dark",
+  defaultVariant: "standard",
   storageKey: "poppopalette_history_v1",
   maxHistoryItems: 50,
   idPrefix: "pal",
   idRandomLength: 4,
   idRandomAlphabet: "abcdefghijklmnopqrstuvwxyz0123456789",
   aiPromptAlignmentWidth: 21,
+  variants: PALETTE_VARIANTS,
 
   /**
    * WCAG 2.1 contrast candidate colors for text rendered over the accent color.
@@ -34,7 +229,7 @@ const PALETTE_CONFIG = Object.freeze({
   }),
 
   /**
-   * WCAG 2.1 sRGB linearization and relative luminance coefficients.
+   * WCAG 2.1 sRGB linearization, luminance coefficients, and contrast safeguards.
    */
   wcagLuminance: Object.freeze({
     srgbThreshold: 0.04045,
@@ -46,17 +241,20 @@ const PALETTE_CONFIG = Object.freeze({
     greenWeight: 0.7152,
     blueWeight: 0.0722,
     contrastOffset: 0.05,
+    minimumTextContrast: 7.0,
+    minimumMutedContrast: 4.5,
     minimumAccentContrast: 4.5,
-    maxContrastAdjustSteps: 15,
+    maxContrastAdjustSteps: 20,
     contrastLightnessStep: 1,
-    accentLightnessClampMin: 15,
-    accentLightnessClampMax: 88,
+    accentLightnessClampMin: 12,
+    accentLightnessClampMax: 90,
+    surfaceLightnessClampMin: 4,
+    surfaceLightnessClampMax: 99,
   }),
 
   /**
-   * Saturation and lightness derivation rules for Dark and Light themes.
-   * Each neutral surface inherits a subtle hue tint from the seed color while
-   * clamping saturation so achromatic seeds remain purely neutral.
+   * Base saturation and lightness curves for Dark and Light themes (v1.0 standard).
+   * Variants modulate these base curves deterministically.
    */
   themeCurves: Object.freeze({
     achromaticSaturationThreshold: 10,
@@ -66,16 +264,7 @@ const PALETTE_CONFIG = Object.freeze({
       surfaceHover: Object.freeze({ maxSaturation: 23, lightness: 17 }),
       border: Object.freeze({ maxSaturation: 22, lightness: 22.5 }),
       text: Object.freeze({ maxSaturation: 32, lightness: 96 }),
-      textMuted: Object.freeze({ maxSaturation: 20, lightness: 65 }),
-      accent: Object.freeze({
-        minSaturation: 50,
-        maxSaturation: 92,
-        lightnessBoost: 3,
-        minLightness: 52,
-        maxLightness: 62,
-        achromaticMinLightness: 58,
-        achromaticMaxLightness: 70,
-      }),
+      textMuted: Object.freeze({ maxSaturation: 20, lightness: 66 }),
     }),
     light: Object.freeze({
       bg: Object.freeze({ maxSaturation: 26, lightness: 96.5 }),
@@ -83,16 +272,7 @@ const PALETTE_CONFIG = Object.freeze({
       surfaceHover: Object.freeze({ maxSaturation: 30, lightness: 93 }),
       border: Object.freeze({ maxSaturation: 24, lightness: 85 }),
       text: Object.freeze({ maxSaturation: 32, lightness: 11 }),
-      textMuted: Object.freeze({ maxSaturation: 18, lightness: 38 }),
-      accent: Object.freeze({
-        minSaturation: 50,
-        maxSaturation: 92,
-        lightnessBoost: 0,
-        minLightness: 38,
-        maxLightness: 49,
-        achromaticMinLightness: 30,
-        achromaticMaxLightness: 42,
-      }),
+      textMuted: Object.freeze({ maxSaturation: 18, lightness: 37 }),
     }),
   }),
 
@@ -165,6 +345,20 @@ const PALETTE_CONFIG = Object.freeze({
  */
 
 /**
+ * @typedef {"standard" | "vivid" | "muted" | "soft" | "mono"} PaletteVariantKey
+ */
+
+/**
+ * @typedef {Object} PaletteVariantDefinition
+ * @property {PaletteVariantKey} key - Machine-readable variant identifier.
+ * @property {string} label - Japanese UI label.
+ * @property {string} title - Title-cased English label used in record names.
+ * @property {string} description - Short description of the variant taste.
+ * @property {Object} dark - Dark mode tuning profile.
+ * @property {Object} light - Light mode tuning profile.
+ */
+
+/**
  * @typedef {Object} RgbColor
  * @property {number} red - Red channel in range [0, 255].
  * @property {number} green - Green channel in range [0, 255].
@@ -194,9 +388,10 @@ const PALETTE_CONFIG = Object.freeze({
  * @typedef {Object} PaletteRecord
  * @property {string} version - Fixed schema version ("1.0").
  * @property {string} id - Unique identifier ("pal_YYYYMMDD_HHMMSS_rand").
- * @property {string} name - Human-readable label ("Poppo Dark #2563EB").
+ * @property {string} name - Human-readable label ("Poppo Dark [Muted] #E11D48").
  * @property {string} seedHex - Normalized uppercase seed color (#RRGGBB).
  * @property {PaletteMode} mode - Theme mode ("dark" or "light").
+ * @property {PaletteVariantKey} variant - Palette taste variant key.
  * @property {PaletteTokens} tokens - Complete set of 8 UI color tokens.
  * @property {string} createdAt - ISO 8601 timestamp with local UTC offset.
  */
@@ -268,6 +463,36 @@ function normalizeHexColor(rawHex) {
  */
 function normalizePaletteMode(rawMode) {
   return rawMode === "light" ? "light" : "dark";
+}
+
+/**
+ * Normalizes a palette variant key into one of the 5 supported variants.
+ * Unknown or missing values safely fall back to "standard".
+ *
+ * @param {unknown} rawVariant - Candidate variant key.
+ * @returns {PaletteVariantKey} Validated variant key.
+ */
+function normalizePaletteVariant(rawVariant) {
+  if (typeof rawVariant === "string") {
+    const matchedVariant = PALETTE_VARIANTS.find((entry) => entry.key === rawVariant);
+    if (matchedVariant) {
+      return matchedVariant.key;
+    }
+  }
+  return PALETTE_CONFIG.defaultVariant;
+}
+
+/**
+ * Retrieves the immutable PaletteVariantDefinition for a given variant key.
+ *
+ * @param {unknown} rawVariant - Candidate variant key.
+ * @returns {PaletteVariantDefinition} Matching variant definition (defaults to standard).
+ */
+function getPaletteVariantDefinition(rawVariant) {
+  const normalizedKey = normalizePaletteVariant(rawVariant);
+  return (
+    PALETTE_VARIANTS.find((entry) => entry.key === normalizedKey) || PALETTE_VARIANTS[0]
+  );
 }
 
 /**
@@ -465,30 +690,138 @@ function getContrastText(backgroundHex) {
 }
 
 /**
- * Generates the 8 UI color tokens from a seed color and theme mode.
+ * Nudges a foreground color's lightness deterministically until it meets the
+ * target WCAG contrast ratio against both bg and surface backgrounds.
+ *
+ * @param {number} hue - Hue angle in degrees.
+ * @param {number} saturation - Saturation percentage.
+ * @param {number} initialLightness - Starting lightness percentage.
+ * @param {string} bgHex - Page background color.
+ * @param {string} surfaceHex - Card surface color.
+ * @param {number} minimumContrast - Required WCAG contrast ratio.
+ * @param {number} lightnessDirection - +1 to lighten (dark mode), -1 to darken (light mode).
+ * @returns {string} WCAG-compliant HEX color.
+ */
+function ensureForegroundContrast(
+  hue,
+  saturation,
+  initialLightness,
+  bgHex,
+  surfaceHex,
+  minimumContrast,
+  lightnessDirection
+) {
+  const { maxContrastAdjustSteps, contrastLightnessStep } = PALETTE_CONFIG.wcagLuminance;
+  let candidateLightness = initialLightness;
+  let candidateHex = hslToHex(hue, saturation, candidateLightness);
+
+  for (let stepIndex = 0; stepIndex < maxContrastAdjustSteps; stepIndex += 1) {
+    const contrastAgainstBg = getContrastRatio(candidateHex, bgHex);
+    const contrastAgainstSurface = getContrastRatio(candidateHex, surfaceHex);
+    if (contrastAgainstBg >= minimumContrast && contrastAgainstSurface >= minimumContrast) {
+      break;
+    }
+    candidateLightness = clampNumber(
+      candidateLightness + lightnessDirection * contrastLightnessStep,
+      0,
+      100
+    );
+    candidateHex = hslToHex(hue, saturation, candidateLightness);
+  }
+
+  return candidateHex;
+}
+
+/**
+ * Generates the 8 UI color tokens from a seed color, theme mode, and taste variant.
  *
  * @param {string} seedHex - Seed color in "#RRGGBB" format.
  * @param {PaletteMode} mode - Theme mode ("dark" or "light").
+ * @param {PaletteVariantKey} [variant="standard"] - Taste variant key.
  * @returns {PaletteTokens} Generated UI token map.
  */
-function generatePaletteTokens(seedHex, mode) {
+function generatePaletteTokens(seedHex, mode, variant = PALETTE_CONFIG.defaultVariant) {
   const normalizedSeed = normalizeHexColor(seedHex) || PALETTE_CONFIG.defaultSeedHex;
   const normalizedMode = normalizePaletteMode(mode);
+  const variantDefinition = getPaletteVariantDefinition(variant);
+  const variantProfile = variantDefinition[normalizedMode];
+  const baseCurve = PALETTE_CONFIG.themeCurves[normalizedMode];
   const seedHsl = hexToHsl(normalizedSeed);
-  const curve = PALETTE_CONFIG.themeCurves[normalizedMode];
-  const isAchromatic = seedHsl.saturation <= PALETTE_CONFIG.themeCurves.achromaticSaturationThreshold;
+  const isAchromatic =
+    seedHsl.saturation <= PALETTE_CONFIG.themeCurves.achromaticSaturationThreshold;
+  const {
+    minimumTextContrast,
+    minimumMutedContrast,
+    minimumAccentContrast,
+    maxContrastAdjustSteps,
+    contrastLightnessStep,
+    accentLightnessClampMin,
+    accentLightnessClampMax,
+    surfaceLightnessClampMin,
+    surfaceLightnessClampMax,
+  } = PALETTE_CONFIG.wcagLuminance;
 
-  const deriveNeutralHex = (tokenCurve) => {
+  const deriveSurfaceHex = (tokenCurve, applyOffset) => {
+    const scaledMaxSaturation = tokenCurve.maxSaturation * variantProfile.surfaceTintMultiplier;
     const derivedSaturation = isAchromatic
       ? 0
-      : Math.min(seedHsl.saturation, tokenCurve.maxSaturation);
-    return hslToHex(seedHsl.hue, derivedSaturation, tokenCurve.lightness);
+      : Math.min(seedHsl.saturation, scaledMaxSaturation);
+    const derivedLightness = applyOffset
+      ? clampNumber(
+          tokenCurve.lightness + variantProfile.surfaceLightnessOffset,
+          surfaceLightnessClampMin,
+          surfaceLightnessClampMax
+        )
+      : tokenCurve.lightness;
+    return hslToHex(seedHsl.hue, derivedSaturation, derivedLightness);
   };
 
-  const accentCurve = curve.accent;
+  const bgHex = deriveSurfaceHex(baseCurve.bg, true);
+  const surfaceHex =
+    normalizedMode === "light"
+      ? deriveSurfaceHex(baseCurve.surface, false)
+      : deriveSurfaceHex(baseCurve.surface, true);
+  const surfaceHoverHex = deriveSurfaceHex(baseCurve.surfaceHover, true);
+  const borderHex = deriveSurfaceHex(baseCurve.border, true);
+
+  const textDirection = normalizedMode === "dark" ? 1 : -1;
+  const textSaturation = isAchromatic
+    ? 0
+    : Math.min(seedHsl.saturation, baseCurve.text.maxSaturation * variantProfile.surfaceTintMultiplier);
+  const textMutedSaturation = isAchromatic
+    ? 0
+    : Math.min(
+        seedHsl.saturation,
+        baseCurve.textMuted.maxSaturation * variantProfile.surfaceTintMultiplier
+      );
+
+  const textHex = ensureForegroundContrast(
+    seedHsl.hue,
+    textSaturation,
+    baseCurve.text.lightness,
+    bgHex,
+    surfaceHex,
+    minimumTextContrast,
+    textDirection
+  );
+  const textMutedHex = ensureForegroundContrast(
+    seedHsl.hue,
+    textMutedSaturation,
+    baseCurve.textMuted.lightness,
+    bgHex,
+    surfaceHex,
+    minimumMutedContrast,
+    textDirection
+  );
+
+  const accentCurve = variantProfile.accent;
   const accentSaturation = isAchromatic
-    ? seedHsl.saturation
-    : clampNumber(seedHsl.saturation, accentCurve.minSaturation, accentCurve.maxSaturation);
+    ? Math.min(seedHsl.saturation, accentCurve.maxSaturation)
+    : clampNumber(
+        seedHsl.saturation + accentCurve.saturationBoost,
+        accentCurve.minSaturation,
+        accentCurve.maxSaturation
+      );
   const accentLightness = isAchromatic
     ? clampNumber(
         seedHsl.lightness,
@@ -505,13 +838,6 @@ function generatePaletteTokens(seedHex, mode) {
   let accentHex = hslToHex(seedHsl.hue, accentSaturation, adjustedAccentLightness);
   let accentTextHex = getContrastText(accentHex);
 
-  const {
-    minimumAccentContrast,
-    maxContrastAdjustSteps,
-    contrastLightnessStep,
-    accentLightnessClampMin,
-    accentLightnessClampMax,
-  } = PALETTE_CONFIG.wcagLuminance;
   const adjustDirection =
     accentTextHex === PALETTE_CONFIG.contrastCandidates.lightText
       ? -contrastLightnessStep
@@ -531,12 +857,12 @@ function generatePaletteTokens(seedHex, mode) {
   }
 
   return {
-    bg: deriveNeutralHex(curve.bg),
-    surface: deriveNeutralHex(curve.surface),
-    surfaceHover: deriveNeutralHex(curve.surfaceHover),
-    border: deriveNeutralHex(curve.border),
-    text: deriveNeutralHex(curve.text),
-    textMuted: deriveNeutralHex(curve.textMuted),
+    bg: bgHex,
+    surface: surfaceHex,
+    surfaceHover: surfaceHoverHex,
+    border: borderHex,
+    text: textHex,
+    textMuted: textMutedHex,
     accent: accentHex,
     accentText: accentTextHex,
   };
@@ -620,50 +946,79 @@ function generatePaletteId(date, randomSuffix) {
 }
 
 /**
- * Builds the standardized display name for a palette record
- * (for example: "Poppo Dark #2563EB").
+ * Builds the standardized display name for a palette record including mode and
+ * taste variant (for example: "Poppo Dark [Muted] #E11D48").
  *
  * @param {string} seedHex - Normalized uppercase "#RRGGBB" color.
  * @param {PaletteMode} mode - Theme mode ("dark" or "light").
+ * @param {PaletteVariantKey} [variant="standard"] - Taste variant key.
  * @returns {string} Palette display name.
  */
-function buildPaletteName(seedHex, mode) {
+function buildPaletteName(seedHex, mode, variant = PALETTE_CONFIG.defaultVariant) {
   const normalizedSeed = normalizeHexColor(seedHex) || PALETTE_CONFIG.defaultSeedHex;
   const normalizedMode = normalizePaletteMode(mode);
+  const variantDefinition = getPaletteVariantDefinition(variant);
   const capitalizedMode = normalizedMode === "light" ? "Light" : "Dark";
-  return `Poppo ${capitalizedMode} ${normalizedSeed}`;
+  return `Poppo ${capitalizedMode} [${variantDefinition.title}] ${normalizedSeed}`;
 }
 
 /**
- * Generates a complete, schema v1.0 compliant palette record from a seed color
- * and theme mode.
+ * Generates a complete, schema v1.0 compliant palette record from a seed color,
+ * theme mode, and taste variant. Missing or invalid variants fall back to "standard".
  *
  * @param {string} seedHex - Seed HEX color string.
  * @param {PaletteMode} mode - Theme mode ("dark" or "light").
+ * @param {PaletteVariantKey | GeneratePaletteOptions} [variant="standard"] - Taste variant key (or legacy options object).
  * @param {GeneratePaletteOptions} [options] - Optional overrides for deterministic tests.
  * @returns {PaletteRecord} Complete palette record.
  */
-function generatePalette(seedHex, mode, options) {
+function generatePalette(seedHex, mode, variant = PALETTE_CONFIG.defaultVariant, options) {
+  let resolvedVariantInput = variant;
+  let resolvedOptions = options;
+  if (variant && typeof variant === "object") {
+    resolvedOptions = /** @type {GeneratePaletteOptions} */ (variant);
+    resolvedVariantInput = PALETTE_CONFIG.defaultVariant;
+  }
+
   const normalizedSeed = normalizeHexColor(seedHex) || PALETTE_CONFIG.defaultSeedHex;
   const normalizedMode = normalizePaletteMode(mode);
+  const normalizedVariant = normalizePaletteVariant(resolvedVariantInput);
   const timestamp =
-    options && isValidDateInstance(options.timestamp) ? options.timestamp : new Date();
-  const randomSuffix = options ? options.randomSuffix : undefined;
+    resolvedOptions && isValidDateInstance(resolvedOptions.timestamp)
+      ? resolvedOptions.timestamp
+      : new Date();
+  const randomSuffix = resolvedOptions ? resolvedOptions.randomSuffix : undefined;
 
   return {
     version: PALETTE_CONFIG.schemaVersion,
     id: generatePaletteId(timestamp, randomSuffix),
-    name: buildPaletteName(normalizedSeed, normalizedMode),
+    name: buildPaletteName(normalizedSeed, normalizedMode, normalizedVariant),
     seedHex: normalizedSeed,
     mode: normalizedMode,
-    tokens: generatePaletteTokens(normalizedSeed, normalizedMode),
+    variant: normalizedVariant,
+    tokens: generatePaletteTokens(normalizedSeed, normalizedMode, normalizedVariant),
     createdAt: formatIsoLocalTimestamp(timestamp),
   };
 }
 
 /**
+ * Generates all 5 taste variants for a seed color and mode in the fixed order
+ * defined by PALETTE_VARIANTS (standard, vivid, muted, soft, mono).
+ *
+ * @param {string} seedHex - Seed HEX color string.
+ * @param {PaletteMode} mode - Theme mode ("dark" or "light").
+ * @param {GeneratePaletteOptions} [options] - Optional overrides for deterministic tests.
+ * @returns {PaletteRecord[]} Ordered array of 5 palette records.
+ */
+function generatePaletteVariants(seedHex, mode, options) {
+  return PALETTE_VARIANTS.map((variantDefinition) =>
+    generatePalette(seedHex, mode, variantDefinition.key, options)
+  );
+}
+
+/**
  * Determines whether two palette records share the same seed color and mode.
- * Used to avoid storing consecutive duplicate entries in history.
+ * Retained for backward compatibility.
  *
  * @param {PaletteRecord | null | undefined} firstRecord - First palette record.
  * @param {PaletteRecord | null | undefined} secondRecord - Second palette record.
@@ -676,14 +1031,36 @@ function isSamePaletteSeedAndMode(firstRecord, secondRecord) {
   return firstRecord.seedHex === secondRecord.seedHex && firstRecord.mode === secondRecord.mode;
 }
 
+/**
+ * Determines whether two palette records share the exact (seedHex, mode, variant)
+ * identity tuple. Legacy records missing `variant` are treated as "standard".
+ *
+ * @param {PaletteRecord | null | undefined} firstRecord - First palette record.
+ * @param {PaletteRecord | null | undefined} secondRecord - Second palette record.
+ * @returns {boolean} True when both records exist and match on (seedHex, mode, variant).
+ */
+function isSamePaletteKey(firstRecord, secondRecord) {
+  if (!firstRecord || !secondRecord) {
+    return false;
+  }
+  return (
+    firstRecord.seedHex === secondRecord.seedHex &&
+    firstRecord.mode === secondRecord.mode &&
+    normalizePaletteVariant(firstRecord.variant) === normalizePaletteVariant(secondRecord.variant)
+  );
+}
+
 // === [MODULE EXPORT FOR NODE / TEST ENVIRONMENTS] ===
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    PALETTE_VARIANTS,
     PALETTE_CONFIG,
     clampNumber,
     isValidHexColor,
     normalizeHexColor,
     normalizePaletteMode,
+    normalizePaletteVariant,
+    getPaletteVariantDefinition,
     hexToRgb,
     rgbToHex,
     hexToHsl,
@@ -696,6 +1073,8 @@ if (typeof module !== "undefined" && module.exports) {
     generatePaletteId,
     buildPaletteName,
     generatePalette,
+    generatePaletteVariants,
     isSamePaletteSeedAndMode,
+    isSamePaletteKey,
   };
 }

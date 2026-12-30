@@ -5,7 +5,7 @@
  * so the PWA works reliably on GitHub Pages subpaths and root deployments.
  */
 
-const CACHE_VERSION = "poppopalette-v1.0.0";
+const CACHE_NAME = "poppopalette-v1.1.0";
 
 const PRECACHE_ASSETS = [
   "./",
@@ -18,7 +18,7 @@ const PRECACHE_ASSETS = [
 self.addEventListener("install", (installEvent) => {
   installEvent.waitUntil(
     caches
-      .open(CACHE_VERSION)
+      .open(CACHE_NAME)
       .then((cache) => cache.addAll(PRECACHE_ASSETS))
       .then(() => self.skipWaiting())
   );
@@ -31,7 +31,7 @@ self.addEventListener("activate", (activateEvent) => {
       .then((cacheNames) =>
         Promise.all(
           cacheNames
-            .filter((cacheName) => cacheName !== CACHE_VERSION)
+            .filter((cacheName) => cacheName !== CACHE_NAME)
             .map((staleCacheName) => caches.delete(staleCacheName))
         )
       )
@@ -61,7 +61,7 @@ self.addEventListener("fetch", (fetchEvent) => {
         .then((networkResponse) => {
           if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
             const responseClone = networkResponse.clone();
-            caches.open(CACHE_VERSION).then((cache) => {
+            caches.open(CACHE_NAME).then((cache) => {
               cache.put(request, responseClone);
             });
           }

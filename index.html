@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!--
+  @file index.html
+  @layer LAYER 3: FORMATTERS & STORAGE, LAYER 4: UI & EVENTS
+  @responsibility Responsive PoppoPalette PWA shell, 5-variant comparison UI, static live UI preview, token grid, CSS/AI/JSON export formatters, and localStorage history persistence with legacy record fallback.
+  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, 5-variant selection, and saved localStorage records.
+  @outputs Live themed UI preview, 5-variant comparison cards, single-token & bulk clipboard exports (CSS / AI prompt / JSON), and persisted PaletteRecord[] history.
+  @dependencies ./palette-core.js (Layer 1 & Layer 2), ./manifest.json, ./icon.svg, ./sw.js.
+-->
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
@@ -774,6 +782,69 @@
       transform: translateX(-50%) translateY(0);
     }
 
+    /* === Variant Comparison Panel === */
+    .variant-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .variant-card {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      width: 100%;
+      min-width: 0;
+      padding: 10px;
+      border-radius: var(--app-radius-md);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      text-align: left;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease, box-shadow 140ms ease;
+    }
+
+    .variant-card:hover {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+    }
+
+    .variant-card:active {
+      transform: scale(0.985);
+    }
+
+    .variant-card[aria-pressed="true"] {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+      box-shadow: 0 0 0 1px var(--app-accent);
+    }
+
+    .variant-swatch-bar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      height: 26px;
+      border-radius: 7px;
+      overflow: hidden;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      margin-bottom: 8px;
+    }
+
+    .variant-label {
+      display: block;
+      font-size: 0.76rem;
+      font-weight: 700;
+      line-height: 1.25;
+      color: var(--app-text);
+      overflow-wrap: anywhere;
+    }
+
+    .variant-key {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--app-text-muted);
+      margin-top: 2px;
+    }
+
     /* === Responsive (<= 900px: 1-column mobile/tablet layout) === */
     @media (max-width: 900px) {
       .app-shell {
@@ -788,9 +859,17 @@
       .panel {
         padding: 16px;
       }
+
+      .variant-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
     }
 
     @media (max-width: 520px) {
+      .variant-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
       .token-grid {
         grid-template-columns: 1fr;
       }
@@ -904,12 +983,20 @@
         </section>
       </div>
 
-      <!-- Right Column: Live UI Preview & Token Grid -->
+      <!-- Right Column: Variant Comparison, Live UI Preview & Token Grid -->
       <div class="column-stack">
+        <section class="panel" aria-labelledby="variants-heading">
+          <div class="panel-header">
+            <h2 class="panel-title" id="variants-heading">配色バリエーション</h2>
+            <span class="panel-meta" id="active-variant-label">標準 (standard)</span>
+          </div>
+          <div class="variant-grid" id="variant-grid" role="group" aria-label="5テイストの配色バリエーション比較"></div>
+        </section>
+
         <section class="panel" aria-labelledby="preview-heading">
           <div class="panel-header">
             <h2 class="panel-title" id="preview-heading">ライブUIプレビュー</h2>
-            <span class="panel-meta" id="preview-mode-label">dark / #2563EB</span>
+            <span class="panel-meta" id="preview-mode-label">dark / standard / #2563EB</span>
           </div>
           <p class="preview-static-note">※配色確認用の静的プレビュー</p>
 
@@ -980,7 +1067,8 @@
      * @returns {string} CSS :root custom properties string.
      */
     function formatCssVariables(paletteRecord) {
-      const headerComment = `  /* ${PALETTE_CONFIG.appName} v${paletteRecord.version} | ${paletteRecord.mode} | seed: ${paletteRecord.seedHex} */`;
+      const normalizedVariant = normalizePaletteVariant(paletteRecord.variant);
+      const headerComment = `  /* ${PALETTE_CONFIG.appName} v${paletteRecord.version} | ${paletteRecord.mode} | ${normalizedVariant} | seed: ${paletteRecord.seedHex} */`;
       const variableLines = PALETTE_CONFIG.tokenDefinitions.map((definition) => {
         const tokenHex = paletteRecord.tokens[definition.key];
         return `  ${definition.cssVariable}: ${tokenHex};`;
@@ -996,7 +1084,8 @@
      * @returns {string} Structured XML-like AI instruction text.
      */
     function formatAiPrompt(paletteRecord) {
-      const openingTag = `<ui_color_palette app="${PALETTE_CONFIG.appName}" schema="${paletteRecord.version}" mode="${paletteRecord.mode}" seed="${paletteRecord.seedHex}">`;
+      const normalizedVariant = normalizePaletteVariant(paletteRecord.variant);
+      const openingTag = `<ui_color_palette app="${PALETTE_CONFIG.appName}" schema="${paletteRecord.version}" mode="${paletteRecord.mode}" variant="${normalizedVariant}" seed="${paletteRecord.seedHex}">`;
       const tokenLines = PALETTE_CONFIG.tokenDefinitions.map((definition) => {
         const tokenHex = paletteRecord.tokens[definition.key];
         const keyAndHex = `${definition.key}: ${tokenHex}`.padEnd(
@@ -1021,6 +1110,7 @@
         name: paletteRecord.name,
         seedHex: paletteRecord.seedHex,
         mode: paletteRecord.mode,
+        variant: normalizePaletteVariant(paletteRecord.variant),
         tokens: {
           bg: paletteRecord.tokens.bg,
           surface: paletteRecord.tokens.surface,
@@ -1038,6 +1128,7 @@
 
     /**
      * Validates that a deserialized object conforms to the PaletteRecord schema.
+     * Accepts legacy records that omit the `variant` field.
      *
      * @param {unknown} candidate - Parsed JSON entry to validate.
      * @returns {boolean} True when candidate is a valid PaletteRecord.
@@ -1067,6 +1158,35 @@
     }
 
     /**
+     * Normalizes a validated stored record, filling in `variant: "standard"`
+     * for legacy v1.0 history entries created before STEP-02.
+     *
+     * @param {PaletteRecord} record - Validated record from storage.
+     * @returns {PaletteRecord} Normalized palette record with explicit variant.
+     */
+    function normalizeStoredPaletteRecord(record) {
+      return {
+        version: typeof record.version === "string" ? record.version : PALETTE_CONFIG.schemaVersion,
+        id: record.id,
+        name: record.name,
+        seedHex: normalizeHexColor(record.seedHex) || PALETTE_CONFIG.defaultSeedHex,
+        mode: normalizePaletteMode(record.mode),
+        variant: normalizePaletteVariant(record.variant),
+        tokens: {
+          bg: normalizeHexColor(record.tokens.bg) || record.tokens.bg,
+          surface: normalizeHexColor(record.tokens.surface) || record.tokens.surface,
+          surfaceHover: normalizeHexColor(record.tokens.surfaceHover) || record.tokens.surfaceHover,
+          border: normalizeHexColor(record.tokens.border) || record.tokens.border,
+          text: normalizeHexColor(record.tokens.text) || record.tokens.text,
+          textMuted: normalizeHexColor(record.tokens.textMuted) || record.tokens.textMuted,
+          accent: normalizeHexColor(record.tokens.accent) || record.tokens.accent,
+          accentText: normalizeHexColor(record.tokens.accentText) || record.tokens.accentText,
+        },
+        createdAt: typeof record.createdAt === "string" ? record.createdAt : "",
+      };
+    }
+
+    /**
      * Resolves a usable Storage instance (defaults to browser localStorage).
      *
      * @param {Storage} [storageOverride] - Optional Storage implementation for testing.
@@ -1085,6 +1205,7 @@
 
     /**
      * Loads saved palette records from persistent localStorage.
+     * Legacy records without a `variant` property default safely to "standard".
      *
      * @param {Storage} [storageOverride] - Optional Storage implementation.
      * @returns {PaletteRecord[]} Validated palette records ordered newest first.
@@ -1103,7 +1224,9 @@
         if (!Array.isArray(parsedValue)) {
           return [];
         }
-        return parsedValue.filter((entry) => isValidPaletteRecord(entry));
+        return parsedValue
+          .filter((entry) => isValidPaletteRecord(entry))
+          .map((entry) => normalizeStoredPaletteRecord(entry));
       } catch (_parseError) {
         return [];
       }
@@ -1131,7 +1254,7 @@
 
     /**
      * Prepends a PaletteRecord to history unless the latest stored entry already
-     * has the identical (seedHex, mode) pair.
+     * has the identical (seedHex, mode, variant) tuple.
      *
      * @param {PaletteRecord} paletteRecord - Palette record to append.
      * @param {Storage} [storageOverride] - Optional Storage implementation.
@@ -1141,7 +1264,7 @@
       const existingHistory = loadPaletteHistory(storageOverride);
       const latestRecord = existingHistory[0];
 
-      if (isSamePaletteSeedAndMode(latestRecord, paletteRecord)) {
+      if (isSamePaletteKey(latestRecord, paletteRecord)) {
         return {
           saved: false,
           reason: "duplicate",
@@ -1149,7 +1272,8 @@
         };
       }
 
-      const updatedHistory = [paletteRecord, ...existingHistory].slice(
+      const normalizedRecord = normalizeStoredPaletteRecord(paletteRecord);
+      const updatedHistory = [normalizedRecord, ...existingHistory].slice(
         0,
         PALETTE_CONFIG.maxHistoryItems
       );
@@ -1189,8 +1313,14 @@
     const applicationState = {
       seedHex: PALETTE_CONFIG.defaultSeedHex,
       mode: PALETTE_CONFIG.defaultMode,
+      variant: PALETTE_CONFIG.defaultVariant,
       activeExportTab: "ai",
-      currentPalette: generatePalette(PALETTE_CONFIG.defaultSeedHex, PALETTE_CONFIG.defaultMode),
+      variants: generatePaletteVariants(PALETTE_CONFIG.defaultSeedHex, PALETTE_CONFIG.defaultMode),
+      currentPalette: generatePalette(
+        PALETTE_CONFIG.defaultSeedHex,
+        PALETTE_CONFIG.defaultMode,
+        PALETTE_CONFIG.defaultVariant
+      ),
       history: [],
       toastTimerId: null,
     };
@@ -1214,6 +1344,8 @@
       exportCodePreview: document.getElementById("export-code-preview"),
       historyCount: document.getElementById("history-count"),
       historyList: document.getElementById("history-list"),
+      activeVariantLabel: document.getElementById("active-variant-label"),
+      variantGrid: document.getElementById("variant-grid"),
       previewModeLabel: document.getElementById("preview-mode-label"),
       accentContrastBadge: document.getElementById("accent-contrast-badge"),
       tokenGrid: document.getElementById("token-grid"),
@@ -1301,6 +1433,59 @@
       });
     }
 
+    function renderVariantGrid(variantRecords, selectedVariantKey) {
+      const activeDefinition = getPaletteVariantDefinition(selectedVariantKey);
+      domElements.activeVariantLabel.textContent = `${activeDefinition.label} (${activeDefinition.key})`;
+
+      const fragment = document.createDocumentFragment();
+
+      variantRecords.forEach((variantRecord) => {
+        const variantDefinition = getPaletteVariantDefinition(variantRecord.variant);
+        const isSelected = variantRecord.variant === selectedVariantKey;
+
+        const variantButton = document.createElement("button");
+        variantButton.type = "button";
+        variantButton.className = "variant-card";
+        variantButton.setAttribute("data-variant", variantDefinition.key);
+        variantButton.setAttribute("aria-pressed", String(isSelected));
+        variantButton.setAttribute(
+          "aria-label",
+          `配色バリエーション ${variantDefinition.label} (${variantDefinition.key})`
+        );
+
+        const swatchBar = document.createElement("span");
+        swatchBar.className = "variant-swatch-bar";
+        swatchBar.setAttribute("aria-hidden", "true");
+
+        const miniSwatchColors = [
+          variantRecord.tokens.bg,
+          variantRecord.tokens.surface,
+          variantRecord.tokens.accent,
+          variantRecord.tokens.text,
+        ];
+        miniSwatchColors.forEach((chipHex) => {
+          const chipElement = document.createElement("span");
+          chipElement.style.backgroundColor = chipHex;
+          swatchBar.appendChild(chipElement);
+        });
+
+        const labelElement = document.createElement("span");
+        labelElement.className = "variant-label";
+        labelElement.textContent = variantDefinition.label;
+
+        const keyElement = document.createElement("span");
+        keyElement.className = "variant-key";
+        keyElement.textContent = variantDefinition.key;
+
+        variantButton.appendChild(swatchBar);
+        variantButton.appendChild(labelElement);
+        variantButton.appendChild(keyElement);
+        fragment.appendChild(variantButton);
+      });
+
+      domElements.variantGrid.replaceChildren(fragment);
+    }
+
     function renderLivePreview(paletteRecord) {
       const contrastRatio = getContrastRatio(
         paletteRecord.tokens.accentText,
@@ -1308,7 +1493,7 @@
       );
       const wcagGrade = contrastRatio >= 7 ? "AAA" : contrastRatio >= 4.5 ? "AA" : "AA Large";
 
-      domElements.previewModeLabel.textContent = `${paletteRecord.mode} / ${paletteRecord.seedHex}`;
+      domElements.previewModeLabel.textContent = `${paletteRecord.mode} / ${paletteRecord.variant} / ${paletteRecord.seedHex}`;
       domElements.accentContrastBadge.textContent = `Contrast ${contrastRatio.toFixed(1)}:1 (${wcagGrade})`;
     }
 
@@ -1399,6 +1584,7 @@
       const fragment = document.createDocumentFragment();
 
       historyRecords.forEach((record) => {
+        const normalizedVariant = normalizePaletteVariant(record.variant);
         const listItem = document.createElement("li");
         listItem.className = "history-item";
 
@@ -1433,7 +1619,7 @@
 
         const metaElement = document.createElement("span");
         metaElement.className = "history-submeta";
-        metaElement.textContent = `${record.mode} · ${formatShortTimestamp(record.createdAt)}`;
+        metaElement.textContent = `${record.mode} · ${normalizedVariant} · ${formatShortTimestamp(record.createdAt)}`;
 
         infoContainer.appendChild(nameElement);
         infoContainer.appendChild(metaElement);
@@ -1475,16 +1661,28 @@
       domElements.presetList.replaceChildren(fragment);
     }
 
-    function updatePaletteAndRender(nextSeedHex, nextMode) {
+    function applySelectedPaletteAndRender() {
+      const selectedRecord =
+        applicationState.variants.find((entry) => entry.variant === applicationState.variant) ||
+        applicationState.variants[0];
+      applicationState.currentPalette = selectedRecord;
+
+      applyThemeVariables(selectedRecord);
+      renderControlsState(selectedRecord);
+      renderVariantGrid(applicationState.variants, applicationState.variant);
+      renderLivePreview(selectedRecord);
+      renderTokenGrid(selectedRecord);
+      renderExportPreview(selectedRecord);
+    }
+
+    function updatePaletteAndRender(nextSeedHex, nextMode, nextVariant) {
       applicationState.seedHex = nextSeedHex;
       applicationState.mode = nextMode;
-      applicationState.currentPalette = generatePalette(nextSeedHex, nextMode);
-
-      applyThemeVariables(applicationState.currentPalette);
-      renderControlsState(applicationState.currentPalette);
-      renderLivePreview(applicationState.currentPalette);
-      renderTokenGrid(applicationState.currentPalette);
-      renderExportPreview(applicationState.currentPalette);
+      applicationState.variant = normalizePaletteVariant(
+        nextVariant !== undefined ? nextVariant : applicationState.variant
+      );
+      applicationState.variants = generatePaletteVariants(nextSeedHex, nextMode);
+      applySelectedPaletteAndRender();
     }
 
     function bindEvents() {
@@ -1541,6 +1739,18 @@
         });
       });
 
+      domElements.variantGrid.addEventListener("click", (clickEvent) => {
+        const variantCard = clickEvent.target.closest(".variant-card");
+        if (!variantCard) {
+          return;
+        }
+        const targetVariant = normalizePaletteVariant(variantCard.getAttribute("data-variant"));
+        if (targetVariant !== applicationState.variant) {
+          applicationState.variant = targetVariant;
+          applySelectedPaletteAndRender();
+        }
+      });
+
       domElements.tokenGrid.addEventListener("click", (clickEvent) => {
         const tokenCard = clickEvent.target.closest(".token-card");
         if (!tokenCard) {
@@ -1579,7 +1789,11 @@
       });
 
       domElements.saveHistoryButton.addEventListener("click", () => {
-        const freshRecord = generatePalette(applicationState.seedHex, applicationState.mode);
+        const freshRecord = generatePalette(
+          applicationState.seedHex,
+          applicationState.mode,
+          applicationState.variant
+        );
         applicationState.currentPalette = freshRecord;
         const saveResult = appendPaletteToHistory(freshRecord);
         applicationState.history = saveResult.history;
@@ -1612,8 +1826,9 @@
           const restoreId = restoreButton.getAttribute("data-restore-id");
           const matchedRecord = applicationState.history.find((record) => record.id === restoreId);
           if (matchedRecord) {
+            const restoredVariant = normalizePaletteVariant(matchedRecord.variant);
             domElements.seedHexInput.value = matchedRecord.seedHex;
-            updatePaletteAndRender(matchedRecord.seedHex, matchedRecord.mode);
+            updatePaletteAndRender(matchedRecord.seedHex, matchedRecord.mode, restoredVariant);
             showToast(`${matchedRecord.name} を復元しました`);
           }
         }
@@ -1635,7 +1850,11 @@
       renderQuickPresets();
       applicationState.history = loadPaletteHistory();
       renderHistoryList();
-      updatePaletteAndRender(applicationState.seedHex, applicationState.mode);
+      updatePaletteAndRender(
+        applicationState.seedHex,
+        applicationState.mode,
+        applicationState.variant
+      );
       bindEvents();
       registerServiceWorker();
     }
