@@ -7,9 +7,10 @@
 ## 1. File Responsibilities
 
 - `palette-core.js` — **Layer 1 (Config & Constants)** + **Layer 2 (Pure Logic)**. Zero `document` / `window` / `localStorage` references. Works in browsers (classic `<script>`), `file://`, GitHub Pages, and Node.js (`module.exports`).
-- `index.html` — Responsive UI markup (5-variant comparison panel, static live UI preview with AA contrast warning, per-token color editor & reset controls), Vanilla CSS, **Layer 3 (Formatters & Storage)**, and **Layer 4 (UI & Events)**. Contains no color math.
+- `index.html` — PWA HTML shell (5-variant comparison panel, static live UI preview with AA contrast warning, per-token color editor & reset controls), **Layer 3 (Formatters & Storage)**, and **Layer 4 (UI & Events)**. Loads `./styles.css` and contains no color math.
+- `styles.css` — **Layer 4 (Styles)**. Externalized Vanilla CSS defining responsive 2-column/1-column layouts, component visuals, and dynamic `--app-*` token consumption.
 - `manifest.json` — PWA Web App Manifest (`standalone`, relative `./` paths for GitHub Pages subpath hosting).
-- `sw.js` — Offline-first Service Worker with versioned cache (`CACHE_NAME = "poppopalette-v1.2.0"`). Pre-caches all local static assets and deletes outdated caches on `activate`.
+- `sw.js` — Offline-first Service Worker with versioned cache (`CACHE_NAME = "poppopalette-v1.2.1"`). Pre-caches all local static assets (including `./styles.css`) and deletes outdated caches on `activate`.
 - `icon.svg` — Scalable vector icon (pigeon + color palette motif) supporting `any` and `maskable` icon sizes.
 - `ARCHITECTURE.md` — This design map.
 
