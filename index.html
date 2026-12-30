@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <!--
   @file index.html
-  @layer LAYER 3: FORMATTERS & STORAGE, LAYER 4: UI & EVENTS
-  @responsibility PoppoPalette PWA HTML shell, 5-variant comparison UI, static live UI preview with WCAG AA warning, per-token color editing & reset controls, CSS/AI/JSON export formatters, and localStorage history persistence with legacy fallback (visual styles externalized in ./styles.css).
-  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, 5-variant selection, per-token color overrides/resets, and saved localStorage records.
-  @outputs Live themed UI preview, 5-variant comparison cards, 8 editable/copyable token cards, bulk clipboard exports (CSS / AI prompt / JSON with overrides), and persisted PaletteRecord[] history.
-  @dependencies ./styles.css (Layer 4 Styles), ./palette-core.js (Layer 1 & Layer 2), ./manifest.json, ./icon.svg, ./sw.js.
+  @layer LAYER 4: UI & EVENTS
+  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: 5-variant comparison UI, static live UI preview with WCAG AA warning, per-token color editing & reset controls, clipboard actions, and history UI bindings (styles in ./styles.css, Layer 3 in ./palette-storage.js).
+  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, 5-variant selection, per-token color overrides/resets, and saved history records via palette-storage.js.
+  @outputs Live themed UI preview, 5-variant comparison cards, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
+  @dependencies ./styles.css (Layer 4 Styles), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./manifest.json, ./icon.svg, ./sw.js.
 -->
 <html lang="ja">
 <head>
@@ -189,278 +189,20 @@
 
   <!-- Layer 1 (Config & Constants) & Layer 2 (Pure Logic) -->
   <script src="./palette-core.js"></script>
+  <!-- Layer 3 (Formatters & Storage) -->
+  <script src="./palette-storage.js"></script>
 
   <script>
-    // === [LAYER 3: FORMATTERS & STORAGE] ===
-
-    /**
-     * @typedef {Object} HistorySaveResult
-     * @property {boolean} saved - Whether a new record was persisted.
-     * @property {"saved" | "duplicate" | "storage_error"} reason - Outcome code.
-     * @property {PaletteRecord[]} history - Resulting history array (newest first).
-     */
-
-    /**
-     * Formats a PaletteRecord into a copy-ready CSS custom properties block.
-     *
-     * @param {PaletteRecord} paletteRecord - Generated palette record.
-     * @returns {string} CSS :root custom properties string.
-     */
-    function formatCssVariables(paletteRecord) {
-      const normalizedVariant = normalizePaletteVariant(paletteRecord.variant);
-      const headerComment = `  /* ${PALETTE_CONFIG.appName} v${paletteRecord.version} | ${paletteRecord.mode} | ${normalizedVariant} | seed: ${paletteRecord.seedHex} */`;
-      const variableLines = PALETTE_CONFIG.tokenDefinitions.map((definition) => {
-        const tokenHex = paletteRecord.tokens[definition.key];
-        return `  ${definition.cssVariable}: ${tokenHex};`;
-      });
-      return [":root {", headerComment, ...variableLines, "}"].join("\n");
-    }
-
-    /**
-     * Formats a PaletteRecord into the structured AI prompt text format so other
-     * AI agents can parse the UI color palette deterministically.
-     * Adds `customized="true"` only when at least one manual token override exists.
-     *
-     * @param {PaletteRecord} paletteRecord - Generated or customized palette record.
-     * @returns {string} Structured XML-like AI instruction text.
-     */
-    function formatAiPrompt(paletteRecord) {
-      const normalizedVariant = normalizePaletteVariant(paletteRecord.variant);
-      const customizedAttribute = hasTokenOverrides(paletteRecord.overrides)
-        ? ' customized="true"'
-        : "";
-      const openingTag = `<ui_color_palette app="${PALETTE_CONFIG.appName}" schema="${paletteRecord.version}" mode="${paletteRecord.mode}" variant="${normalizedVariant}" seed="${paletteRecord.seedHex}"${customizedAttribute}>`;
-      const tokenLines = PALETTE_CONFIG.tokenDefinitions.map((definition) => {
-        const tokenHex = paletteRecord.tokens[definition.key];
-        const keyAndHex = `${definition.key}: ${tokenHex}`.padEnd(
-          PALETTE_CONFIG.aiPromptAlignmentWidth,
-          " "
-        );
-        return `  ${keyAndHex} # ${definition.description}`;
-      });
-      return [openingTag, ...tokenLines, "</ui_color_palette>"].join("\n");
-    }
-
-    /**
-     * Serializes a PaletteRecord into formatted JSON conforming to schema v1.0,
-     * including normalized manual token `overrides` (empty object when unedited).
-     *
-     * @param {PaletteRecord} paletteRecord - Generated or customized palette record.
-     * @returns {string} Indented JSON string.
-     */
-    function formatPaletteJson(paletteRecord) {
-      const normalizedOverrides = sanitizeTokenOverrides(paletteRecord.overrides);
-      const schemaOrderedRecord = {
-        version: paletteRecord.version,
-        id: paletteRecord.id,
-        name: paletteRecord.name,
-        seedHex: paletteRecord.seedHex,
-        mode: paletteRecord.mode,
-        variant: normalizePaletteVariant(paletteRecord.variant),
-        overrides: normalizedOverrides,
-        tokens: {
-          bg: paletteRecord.tokens.bg,
-          surface: paletteRecord.tokens.surface,
-          surfaceHover: paletteRecord.tokens.surfaceHover,
-          border: paletteRecord.tokens.border,
-          text: paletteRecord.tokens.text,
-          textMuted: paletteRecord.tokens.textMuted,
-          accent: paletteRecord.tokens.accent,
-          accentText: paletteRecord.tokens.accentText,
-        },
-        createdAt: paletteRecord.createdAt,
-      };
-      return JSON.stringify(schemaOrderedRecord, null, 2);
-    }
-
-    /**
-     * Validates that a deserialized object conforms to the PaletteRecord schema.
-     * Accepts legacy records that omit `variant` or `overrides`.
-     *
-     * @param {unknown} candidate - Parsed JSON entry to validate.
-     * @returns {boolean} True when candidate is a valid PaletteRecord.
-     */
-    function isValidPaletteRecord(candidate) {
-      if (!candidate || typeof candidate !== "object") {
-        return false;
-      }
-      const record = /** @type {Record<string, unknown>} */ (candidate);
-      if (
-        typeof record.id !== "string" ||
-        typeof record.name !== "string" ||
-        typeof record.seedHex !== "string" ||
-        !isValidHexColor(record.seedHex) ||
-        (record.mode !== "dark" && record.mode !== "light") ||
-        !record.tokens ||
-        typeof record.tokens !== "object"
-      ) {
-        return false;
-      }
-      const tokensObject = /** @type {Record<string, unknown>} */ (record.tokens);
-      return PALETTE_CONFIG.tokenDefinitions.every(
-        (definition) =>
-          typeof tokensObject[definition.key] === "string" &&
-          isValidHexColor(/** @type {string} */ (tokensObject[definition.key]))
-      );
-    }
-
-    /**
-     * Normalizes a validated stored record, filling in `variant: "standard"` and
-     * `overrides: {}` for legacy v1.0 history entries created before STEP-02/03,
-     * and ensuring the " (Custom)" suffix matches override presence.
-     *
-     * @param {PaletteRecord} record - Validated record from storage.
-     * @returns {PaletteRecord} Normalized palette record with explicit variant and overrides.
-     */
-    function normalizeStoredPaletteRecord(record) {
-      const normalizedOverrides = sanitizeTokenOverrides(record.overrides);
-      const isCustomized = Object.keys(normalizedOverrides).length > 0;
-      return {
-        version: typeof record.version === "string" ? record.version : PALETTE_CONFIG.schemaVersion,
-        id: record.id,
-        name: applyCustomNameSuffix(record.name, isCustomized),
-        seedHex: normalizeHexColor(record.seedHex) || PALETTE_CONFIG.defaultSeedHex,
-        mode: normalizePaletteMode(record.mode),
-        variant: normalizePaletteVariant(record.variant),
-        overrides: normalizedOverrides,
-        tokens: {
-          bg: normalizeHexColor(record.tokens.bg) || record.tokens.bg,
-          surface: normalizeHexColor(record.tokens.surface) || record.tokens.surface,
-          surfaceHover: normalizeHexColor(record.tokens.surfaceHover) || record.tokens.surfaceHover,
-          border: normalizeHexColor(record.tokens.border) || record.tokens.border,
-          text: normalizeHexColor(record.tokens.text) || record.tokens.text,
-          textMuted: normalizeHexColor(record.tokens.textMuted) || record.tokens.textMuted,
-          accent: normalizeHexColor(record.tokens.accent) || record.tokens.accent,
-          accentText: normalizeHexColor(record.tokens.accentText) || record.tokens.accentText,
-        },
-        createdAt: typeof record.createdAt === "string" ? record.createdAt : "",
-      };
-    }
-
-    /**
-     * Resolves a usable Storage instance (defaults to browser localStorage).
-     *
-     * @param {Storage} [storageOverride] - Optional Storage implementation for testing.
-     * @returns {Storage | null} Storage instance or null if unavailable.
-     */
-    function resolveStorage(storageOverride) {
-      if (storageOverride) {
-        return storageOverride;
-      }
-      try {
-        return window.localStorage;
-      } catch (_storageAccessError) {
-        return null;
-      }
-    }
-
-    /**
-     * Loads saved palette records from persistent localStorage.
-     * Legacy records missing `variant` or `overrides` safely fall back to
-     * `"standard"` and `{}` without throwing.
-     *
-     * @param {Storage} [storageOverride] - Optional Storage implementation.
-     * @returns {PaletteRecord[]} Validated palette records ordered newest first.
-     */
-    function loadPaletteHistory(storageOverride) {
-      const storage = resolveStorage(storageOverride);
-      if (!storage) {
-        return [];
-      }
-      try {
-        const rawJson = storage.getItem(PALETTE_CONFIG.storageKey);
-        if (!rawJson) {
-          return [];
-        }
-        const parsedValue = JSON.parse(rawJson);
-        if (!Array.isArray(parsedValue)) {
-          return [];
-        }
-        return parsedValue
-          .filter((entry) => isValidPaletteRecord(entry))
-          .map((entry) => normalizeStoredPaletteRecord(entry));
-      } catch (_parseError) {
-        return [];
-      }
-    }
-
-    /**
-     * Persists a palette history array to localStorage.
-     *
-     * @param {PaletteRecord[]} historyRecords - Records to store.
-     * @param {Storage} [storageOverride] - Optional Storage implementation.
-     * @returns {boolean} True when persistence succeeded.
-     */
-    function savePaletteHistory(historyRecords, storageOverride) {
-      const storage = resolveStorage(storageOverride);
-      if (!storage) {
-        return false;
-      }
-      try {
-        storage.setItem(PALETTE_CONFIG.storageKey, JSON.stringify(historyRecords));
-        return true;
-      } catch (_writeError) {
-        return false;
-      }
-    }
-
-    /**
-     * Prepends a PaletteRecord to history unless the latest stored entry already
-     * has the identical (seedHex, mode, variant, canonical overrides) 4-tuple.
-     *
-     * @param {PaletteRecord} paletteRecord - Palette record to append.
-     * @param {Storage} [storageOverride] - Optional Storage implementation.
-     * @returns {HistorySaveResult} Result indicating saved, duplicate, or error.
-     */
-    function appendPaletteToHistory(paletteRecord, storageOverride) {
-      const existingHistory = loadPaletteHistory(storageOverride);
-      const latestRecord = existingHistory[0];
-
-      if (isSamePaletteKey(latestRecord, paletteRecord)) {
-        return {
-          saved: false,
-          reason: "duplicate",
-          history: existingHistory,
-        };
-      }
-
-      const normalizedRecord = normalizeStoredPaletteRecord(paletteRecord);
-      const updatedHistory = [normalizedRecord, ...existingHistory].slice(
-        0,
-        PALETTE_CONFIG.maxHistoryItems
-      );
-      const writeSucceeded = savePaletteHistory(updatedHistory, storageOverride);
-
-      if (!writeSucceeded) {
-        return {
-          saved: false,
-          reason: "storage_error",
-          history: existingHistory,
-        };
-      }
-
-      return {
-        saved: true,
-        reason: "saved",
-        history: updatedHistory,
-      };
-    }
-
-    /**
-     * Removes a palette record from history by its ID and persists the change.
-     *
-     * @param {string} targetPaletteId - ID of the palette record to remove.
-     * @param {Storage} [storageOverride] - Optional Storage implementation.
-     * @returns {PaletteRecord[]} Updated history array.
-     */
-    function deletePaletteFromHistory(targetPaletteId, storageOverride) {
-      const existingHistory = loadPaletteHistory(storageOverride);
-      const filteredHistory = existingHistory.filter((record) => record.id !== targetPaletteId);
-      savePaletteHistory(filteredHistory, storageOverride);
-      return filteredHistory;
-    }
-
     // === [LAYER 4: UI & EVENTS] ===
+
+    const {
+      formatCssVariables,
+      formatAiPrompt,
+      formatPaletteJson,
+      loadPaletteHistory,
+      appendPaletteToHistory,
+      deletePaletteFromHistory,
+    } = globalThis.PoppoPaletteStorage;
 
     const applicationState = {
       seedHex: PALETTE_CONFIG.defaultSeedHex,
