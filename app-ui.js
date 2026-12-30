@@ -1,10 +1,10 @@
 /**
  * @file app-ui.js
  * @layer LAYER 4 (UI & EVENTS)
- * @responsibility DOM描画・イベント配線・タブ/履歴/個別微調整/ローカル写真色抽出のUI制御
- * @inputs ユーザー操作（DOMイベント）、画像File、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract
- * @outputs DOM更新、CSSカスタムプロパティ反映、クリップボードコピー、localStorage永続化呼び出し
- * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js
+ * @responsibility DOM描画・イベント配線・タブ/履歴/個別微調整/ローカル写真色抽出/パレット画像共有のUI制御
+ * @inputs ユーザー操作（DOMイベント）、画像File、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport
+ * @outputs DOM更新、CSSカスタムプロパティ反映、クリップボードコピー、PNG共有・保存呼び出し、localStorage永続化呼び出し
+ * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js
  */
 // === [LAYER 4: UI & EVENTS] ===
 
@@ -29,6 +29,10 @@
       extractDominantHexColors,
       sampleAverageHex,
     } = globalThis.PoppoPaletteImageExtract;
+
+    const {
+      exportPaletteCardImage,
+    } = globalThis.PoppoPaletteCardExport;
 
     const applicationState = {
       seedHex: PALETTE_CONFIG.defaultSeedHex,
@@ -87,6 +91,7 @@
       copyAiButton: document.getElementById("copy-ai-button"),
       copyJsonButton: document.getElementById("copy-json-button"),
       saveHistoryButton: document.getElementById("save-history-button"),
+      sharePaletteImageButton: document.getElementById("share-palette-image-button"),
       previewTabButtons: Array.from(document.querySelectorAll(".preview-tab-button")),
       exportCodePreview: document.getElementById("export-code-preview"),
       historyCount: document.getElementById("history-count"),
@@ -1086,6 +1091,30 @@
           showToast("直前の履歴と同じ配色のため保存をスキップしました");
         } else {
           showToast("履歴の保存に失敗しました（ストレージ容量を確認してください）");
+        }
+      });
+
+      domElements.sharePaletteImageButton.addEventListener("click", async () => {
+        const button = domElements.sharePaletteImageButton;
+        if (button.disabled) {
+          return;
+        }
+        button.disabled = true;
+        try {
+          const currentRecord = applicationState.currentPalette;
+          const displayLabel = getVariantDisplayLabel(currentRecord.variant);
+          const result = await exportPaletteCardImage(currentRecord, displayLabel);
+          if (result.status === "shared") {
+            showToast("パレット画像を共有しました");
+          } else if (result.status === "downloaded") {
+            showToast("パレット画像を保存しました");
+          } else if (result.status !== "cancelled") {
+            showToast("パレット画像の作成に失敗しました");
+          }
+        } catch (_exportError) {
+          showToast("パレット画像の作成に失敗しました");
+        } finally {
+          button.disabled = false;
         }
       });
 

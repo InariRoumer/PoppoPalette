@@ -1,4 +1,4 @@
-# PoppoPalette Architecture (v1.5 / Schema v1.0)
+# PoppoPalette Architecture (v1.6 / Schema v1.0)
 
 > **For AI Agents**: Read this 1-page blueprint first before modifying code or porting modules to **HatoSta (Tauri / TypeScript)**. PoppoPalette is a zero-dependency Vanilla HTML/CSS/JS PWA with strict unidirectional layering.
 
@@ -11,11 +11,12 @@
 - `palette-image-extract.js` — **Layer 2 (Image Color Extract Pure Logic)**. Deterministic downscale sizing (`computeScaledDimensions`), OKLab farthest-point + k-means dominant color extraction (`extractDominantHexColors`), and 7×7px linear-RGB eyedropper sampling (`sampleAverageHex`). Zero DOM/canvas/storage refs; exposed via `globalThis.PoppoPaletteImageExtract` / `module.exports`.
 - `palette-core.js` — **Layer 1 (Config & Constants)** + **Layer 2 (Pure Logic)**. 6 classic tastes (5 HSL + `"paper"`) plus adventure delegation (`"adv_*"`), immutable `applyTokenOverrides`, WCAG 2.1 helpers, and schema v1.0 record builders. Zero DOM/storage refs.
 - `palette-storage.js` — **Layer 3 (Formatters & Storage)**. DOM-free CSS/AI/JSON serializers and `localStorage` history adapter (`globalThis.PoppoPaletteStorage` / `module.exports`). Depends only on `./palette-core.js`.
-- `app-ui.js` — **Layer 4 (UI & Events)**. DOM rendering, event wiring, Classic (6) / Adventure (4) tabs, mini-thumbnail cards, in-card surprise reroll, 1-line adventure note, static live UI preview with AA warning & classic accent adjust note, per-token editor/reset, clipboard, history UI, and non-persistent local photo canvas extraction.
-- `index.html` — **Layer 4 (HTML Shell)**. PWA markup structure and classic script loader (`./styles.css`, `./palette-oklch.js`, `./palette-adventure.js`, `./palette-core.js`, `./palette-storage.js`, `./palette-image-extract.js`, `./app-ui.js`); zero inline `<script>`.
+- `palette-card-export.js` — **Layer 4 (Card Image Export & Share)**. Local 1200×800 PNG specimen card generator (`buildPaletteCardModel`, `renderPaletteCardToCanvas`, `exportPaletteCardImage`) using Canvas 2D API and Web Share API with PNG download fallback (non-persistent; zero external fonts/libs).
+- `app-ui.js` — **Layer 4 (UI & Events)**. DOM rendering, event wiring, Classic (6) / Adventure (4) tabs, mini-thumbnail cards, in-card surprise reroll, 1-line adventure note, static live UI preview with AA warning & classic accent adjust note, per-token editor/reset, clipboard, PNG share/download trigger, history UI, and non-persistent local photo canvas extraction.
+- `index.html` — **Layer 4 (HTML Shell)**. PWA markup structure and classic script loader (`./styles.css`, `./palette-oklch.js`, `./palette-adventure.js`, `./palette-core.js`, `./palette-storage.js`, `./palette-image-extract.js`, `./palette-card-export.js`, `./app-ui.js`); zero inline `<script>`.
 - `styles.css` — **Layer 4 (Styles)**. Responsive 2-column/1-column layouts, photo extraction panel & 5-column candidate chips, Classic (3×2 / 2×3) and Adventure (2×2) mini-thumbnail grids, tab/note styling, and `--app-*` token consumption.
 - `manifest.json` — PWA Web App Manifest (`standalone`, relative `./` paths).
-- `sw.js` — Offline-first Service Worker (`CACHE_NAME = "poppopalette-v1.5.1"`). Pre-caches all local static assets (including `./app-ui.js`) and evicts stale caches on `activate`.
+- `sw.js` — Offline-first Service Worker (`CACHE_NAME = "poppopalette-v1.6.0"`). Pre-caches all local static assets (including `./palette-card-export.js`) and evicts stale caches on `activate`.
 - `icon.svg` — Scalable vector icon (`any` / `maskable`).
 - `ARCHITECTURE.md` — This design map.
 
@@ -23,12 +24,12 @@
 
 ## 2. Four-Layer Architecture & Dependency Rules
 
-Dependencies flow strictly **downward only** (`app-ui.js [L4] → palette-storage.js [L3] → palette-core.js [L1/L2] → palette-adventure.js [L2] → palette-oklch.js [L2]`, and `app-ui.js [L4] → palette-image-extract.js [L2]`):
+Dependencies flow strictly **downward only** (`app-ui.js [L4] → palette-storage.js [L3] → palette-core.js [L1/L2] → palette-adventure.js [L2] → palette-oklch.js [L2]`, `app-ui.js [L4] → palette-image-extract.js [L2]`, and `app-ui.js [L4] → palette-card-export.js [L4]`):
 
 1. **`LAYER 1: CONFIG & CONSTANTS`** (`palette-core.js`) — `PALETTE_VARIANTS` (6 classic tastes) and `PALETTE_CONFIG` (schema v1.0 constants, WCAG thresholds, curves, 8 token definitions, quick presets).
 2. **`LAYER 2: PURE LOGIC`** (`palette-core.js` → `palette-adventure.js` → `palette-oklch.js`; standalone `palette-image-extract.js`) — 0 references to `document`, `window`, or `localStorage`. `palette-core.js` delegates `"paper"` to `palette-oklch.js` and `"adv_*"` to `palette-adventure.js`.
 3. **`LAYER 3: FORMATTERS & STORAGE`** (`palette-storage.js`) — 0 references to `document`. Serializes CSS/AI/JSON, deduplicates consecutive saves by 4-tuple `(seedHex, mode, variant, canonical overrides)`, and falls back legacy/unknown `variant` or missing `overrides` to `"standard"` / `{}`.
-4. **`LAYER 4: UI & EVENTS`** (`index.html` + `app-ui.js` + `styles.css`) — `index.html` defines markup and script order; `app-ui.js` manages `applicationState`, non-persistent local photo canvas extraction (`seedHex` input only), Classic/Adventure tabs, in-card surprise reroll, 1-line note banner, static preview, per-token pickers/resets, clipboard, and history restore with automatic tab synchronization.
+4. **`LAYER 4: UI & EVENTS`** (`index.html` + `app-ui.js` + `palette-card-export.js` + `styles.css`) — `index.html` defines markup and script order; `app-ui.js` manages `applicationState`, non-persistent local photo canvas extraction, tabs/preview/overrides/clipboard/history; `palette-card-export.js` renders non-persistent 1200×800 PNG cards and shares/downloads them locally.
 
 ---
 
@@ -48,6 +49,7 @@ generatePaletteVariants (6 classic) / generateAdventurePaletteVariants (4 advent
         └─► Effective PaletteRecord { version, id, name, seedHex, mode, variant, overrides, tokens, createdAt }
   │
   ├──► [Layer 4: app-ui.js] applyThemeVariables / renderVariantGrid (+ getAdventureNote) / renderLivePreview / renderTokenGrid
+  ├──► [Layer 4: palette-card-export.js] buildPaletteCardModel -> Canvas 2D PNG -> Web Share / Download [non-persistent]
   ├──► [Layer 3: palette-storage.js] formatCssVariables / formatAiPrompt / formatPaletteJson
   └──► [Layer 3: palette-storage.js] appendPaletteToHistory [4-tuple dedup]
 ```

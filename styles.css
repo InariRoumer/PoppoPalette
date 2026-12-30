@@ -1,7 +1,7 @@
 /**
  * @file styles.css
  * @layer LAYER 4 (Styles)
- * @responsibility Visual styling, responsive 2-column/1-column layout, local photo/camera color extraction panel and 5-column candidate chips, Classic (6) / Adventure (4) tabbed variant grid with mini UI thumbnail cards and in-card surprise reroll slot, 1-line adventure note banner, static live UI preview with classic accent auto-adjust note, 44px disclosure toggle sizing, per-token color editor controls, and toast presentation for PoppoPalette.
+ * @responsibility Visual styling, responsive 2-column/1-column layout, local photo/camera color extraction panel and 5-column candidate chips, Classic (6) / Adventure (4) tabbed variant grid with mini UI thumbnail cards and in-card surprise reroll slot, 1-line adventure note banner, static live UI preview with classic accent auto-adjust note, 44px disclosure toggle and share-image action button sizing, per-token color editor controls, and toast presentation for PoppoPalette.
  * @inputs Dynamic CSS custom properties (--app-bg, --app-surface, --app-surface-hover, --app-border, --app-text, --app-text-muted, --app-accent, --app-accent-text, --app-shadow) set by index.html Layer 4.
  * @outputs Styled layout and component visuals for index.html with zero external stylesheets or web fonts.
  * @dependencies None (consumed by ./index.html via relative link ./styles.css).
@@ -539,6 +539,16 @@
 
     .primary-action-button:hover {
       filter: brightness(1.06);
+    }
+
+    .share-image-action-button {
+      width: 100%;
+      margin-top: 8px;
+    }
+
+    .share-image-action-button:disabled {
+      opacity: 0.6;
+      cursor: wait;
     }
 
     .code-disclosure {
