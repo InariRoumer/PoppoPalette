@@ -1,7 +1,7 @@
 /**
  * @file styles.css
  * @layer LAYER 4 (Styles)
- * @responsibility Visual styling, responsive 2-column/1-column layout, 6-variant comparison grid, static live UI preview, per-token color editor controls, and toast presentation for PoppoPalette.
+ * @responsibility Visual styling, responsive 2-column/1-column layout, Classic (6) / Adventure (4) tabbed variant grid, 1-line adventure note banner, static live UI preview, per-token color editor controls, and toast presentation for PoppoPalette.
  * @inputs Dynamic CSS custom properties (--app-bg, --app-surface, --app-surface-hover, --app-border, --app-text, --app-text-muted, --app-accent, --app-accent-text, --app-shadow) set by index.html Layer 4.
  * @outputs Styled layout and component visuals for index.html with zero external stylesheets or web fonts.
  * @dependencies None (consumed by ./index.html via relative link ./styles.css).
@@ -890,10 +890,96 @@
     }
 
     /* === Variant Comparison Panel === */
+    .variant-panel-header {
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .variant-heading-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .variant-mode-tabs {
+      display: inline-grid;
+      grid-template-columns: repeat(2, minmax(0, auto));
+      gap: 4px;
+      padding: 3px;
+      border-radius: var(--app-radius-sm);
+      background-color: var(--app-bg);
+      border: 1px solid var(--app-border);
+      flex-shrink: 0;
+    }
+
+    .variant-mode-tab {
+      min-height: 32px;
+      padding: 4px 10px;
+      border: 0;
+      border-radius: 6px;
+      background-color: transparent;
+      color: var(--app-text-muted);
+      font-size: 0.78rem;
+      font-weight: 650;
+      white-space: nowrap;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+
+    .variant-mode-tab:hover {
+      color: var(--app-text);
+      background-color: var(--app-surface-hover);
+    }
+
+    .variant-mode-tab[aria-selected="true"] {
+      background-color: var(--app-accent);
+      color: var(--app-accent-text);
+    }
+
+    .adventure-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .adventure-toolbar-hint {
+      font-size: 0.76rem;
+      color: var(--app-text-muted);
+    }
+
+    .reroll-surprise-button {
+      min-height: 32px;
+      padding: 5px 12px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      color: var(--app-text);
+      font-size: 0.78rem;
+      font-weight: 650;
+      white-space: nowrap;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+    }
+
+    .reroll-surprise-button:hover {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+    }
+
+    .reroll-surprise-button:active {
+      transform: scale(0.98);
+    }
+
     .variant-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 8px;
+    }
+
+    .variant-grid.is-adventure-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .variant-card {
@@ -950,6 +1036,20 @@
       font-size: 0.68rem;
       color: var(--app-text-muted);
       margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .adventure-note-banner {
+      margin: 10px 0 0;
+      padding: 8px 12px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      color: var(--app-text-muted);
+      font-size: 0.78rem;
+      line-height: 1.45;
     }
 
     /* === Responsive (<= 900px: 1-column mobile/tablet layout) === */
@@ -970,10 +1070,15 @@
       .variant-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
       }
+
+      .variant-grid.is-adventure-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
     }
 
     @media (max-width: 520px) {
-      .variant-grid {
+      .variant-grid,
+      .variant-grid.is-adventure-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 

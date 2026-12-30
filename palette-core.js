@@ -1,10 +1,10 @@
 /**
  * @file palette-core.js
  * @layer LAYER 1: CONFIG & CONSTANTS, LAYER 2: PURE LOGIC
- * @responsibility Single-seed color conversion, 6-taste UI palette generation (delegating "paper" to palette-oklch.js), immutable per-token override application, WCAG 2.1 contrast verification, and schema v1.0 record construction.
- * @inputs seedHex (#RRGGBB string), mode ("dark" | "light"), variant ("standard" | "vivid" | "muted" | "soft" | "mono" | "paper"), optional overrides map, optional deterministic timestamp/randomSuffix.
- * @outputs PaletteTokens, PaletteRecord (with normalized overrides), ordered 6-item PaletteRecord[] from generatePaletteVariants, and WCAG contrast metrics.
- * @dependencies ./palette-oklch.js (Layer 2 OKLCH pure module for "paper" variant; zero DOM, window, localStorage, or external runtime dependencies).
+ * @responsibility Single-seed color conversion, 6 classic + 4 adventure UI palette generation (delegating "paper" to palette-oklch.js and "adv_*" to palette-adventure.js), immutable per-token override application, WCAG 2.1 contrast verification, and schema v1.0 record construction.
+ * @inputs seedHex (#RRGGBB string), mode ("dark" | "light"), variant (classic 6 or adventure adv_*), optional overrides map, optional deterministic timestamp/randomSuffix.
+ * @outputs PaletteTokens, PaletteRecord (with normalized overrides), ordered 6-item classic / 4-item adventure PaletteRecord[], and WCAG contrast metrics.
+ * @dependencies ./palette-oklch.js (Layer 2 OKLCH), ./palette-adventure.js (Layer 2 Adventure; zero browser, DOM, or storage dependencies).
  */
 
 // === [LAYER 1: CONFIG & CONSTANTS] ===
@@ -479,11 +479,37 @@ function normalizePaletteMode(rawMode) {
 }
 
 /**
- * Normalizes a palette variant key into one of the 5 supported variants.
- * Unknown or missing values safely fall back to "standard".
+ * Resolves the Layer 2 Adventure pure module from Node CommonJS or browser globalThis.
+ *
+ * @returns {Object | null} Resolved PoppoPaletteAdventure API or null if unavailable.
+ */
+function resolveAdventureModule() {
+  if (typeof require === "function" && typeof module !== "undefined" && module.exports) {
+    return require("./palette-adventure.js");
+  }
+  if (typeof globalThis !== "undefined" && globalThis.PoppoPaletteAdventure) {
+    return globalThis.PoppoPaletteAdventure;
+  }
+  return null;
+}
+
+/**
+ * Checks whether a raw variant key belongs to the adventure plan namespace.
  *
  * @param {unknown} rawVariant - Candidate variant key.
- * @returns {PaletteVariantKey} Validated variant key.
+ * @returns {boolean} True when rawVariant is a valid adventure variant key.
+ */
+function isAdventureVariantKey(rawVariant) {
+  const adventureModule = resolveAdventureModule();
+  return Boolean(adventureModule && adventureModule.isAdventureVariant(rawVariant));
+}
+
+/**
+ * Normalizes a palette variant key into one of the 6 classic variants or a valid
+ * adventure variant key. Unknown or missing values safely fall back to "standard".
+ *
+ * @param {unknown} rawVariant - Candidate variant key.
+ * @returns {string} Validated variant key.
  */
 function normalizePaletteVariant(rawVariant) {
   if (typeof rawVariant === "string") {
@@ -491,21 +517,30 @@ function normalizePaletteVariant(rawVariant) {
     if (matchedVariant) {
       return matchedVariant.key;
     }
+    if (isAdventureVariantKey(rawVariant)) {
+      return rawVariant;
+    }
   }
   return PALETTE_CONFIG.defaultVariant;
 }
 
 /**
- * Retrieves the immutable PaletteVariantDefinition for a given variant key.
+ * Retrieves the immutable variant definition for a classic or adventure variant key.
  *
  * @param {unknown} rawVariant - Candidate variant key.
  * @returns {PaletteVariantDefinition} Matching variant definition (defaults to standard).
  */
 function getPaletteVariantDefinition(rawVariant) {
   const normalizedKey = normalizePaletteVariant(rawVariant);
-  return (
-    PALETTE_VARIANTS.find((entry) => entry.key === normalizedKey) || PALETTE_VARIANTS[0]
-  );
+  const classicMatch = PALETTE_VARIANTS.find((entry) => entry.key === normalizedKey);
+  if (classicMatch) {
+    return classicMatch;
+  }
+  const adventureModule = resolveAdventureModule();
+  if (adventureModule && adventureModule.isAdventureVariant(normalizedKey)) {
+    return adventureModule.getAdventureVariantDefinition(normalizedKey);
+  }
+  return PALETTE_VARIANTS[0];
 }
 
 /**
@@ -772,13 +807,25 @@ function resolveOklchModule() {
 function generatePaletteTokens(seedHex, mode, variant = PALETTE_CONFIG.defaultVariant) {
   const normalizedSeed = normalizeHexColor(seedHex) || PALETTE_CONFIG.defaultSeedHex;
   const normalizedMode = normalizePaletteMode(mode);
-  const variantDefinition = getPaletteVariantDefinition(variant);
+  const normalizedVariant = normalizePaletteVariant(variant);
+  const variantDefinition = getPaletteVariantDefinition(normalizedVariant);
 
   if (variantDefinition.key === "paper") {
     const oklchModule = resolveOklchModule();
     return oklchModule.generatePaperTokens(
       normalizedSeed,
       normalizedMode,
+      getContrastRatio,
+      getContrastText
+    );
+  }
+
+  if (isAdventureVariantKey(normalizedVariant)) {
+    const adventureModule = resolveAdventureModule();
+    return adventureModule.generateAdventureTokens(
+      normalizedSeed,
+      normalizedMode,
+      normalizedVariant,
       getContrastRatio,
       getContrastText
     );
@@ -1058,6 +1105,31 @@ function generatePaletteVariants(seedHex, mode, options) {
 }
 
 /**
+ * Generates the 4 adventure palette records (3 static plans + 1 deterministic
+ * surprise plan) for a seed color and theme mode.
+ *
+ * @param {string} seedHex - Seed HEX color string.
+ * @param {PaletteMode} mode - Theme mode ("dark" or "light").
+ * @param {string} [surpriseVariant] - Explicit deterministic adv_surprise_* key.
+ * @param {GeneratePaletteOptions} [options] - Optional overrides for deterministic tests.
+ * @returns {PaletteRecord[]} Ordered array of 4 adventure palette records.
+ */
+function generateAdventurePaletteVariants(seedHex, mode, surpriseVariant, options) {
+  const adventureModule = resolveAdventureModule();
+  if (!adventureModule) {
+    return [];
+  }
+  const activeSurpriseKey = adventureModule.isSurpriseVariant(surpriseVariant)
+    ? surpriseVariant
+    : adventureModule.DEFAULT_SURPRISE_VARIANT;
+  const keys = [
+    ...adventureModule.ADVENTURE_STATIC_VARIANTS.map((entry) => entry.key),
+    activeSurpriseKey,
+  ];
+  return keys.map((variantKey) => generatePalette(seedHex, mode, variantKey, options));
+}
+
+/**
  * Filters and normalizes a raw token overrides object so only valid 6-digit HEX
  * entries belonging to the 8 canonical token keys remain in deterministic order.
  *
@@ -1234,6 +1306,7 @@ if (typeof module !== "undefined" && module.exports) {
     normalizeHexColor,
     normalizePaletteMode,
     normalizePaletteVariant,
+    isAdventureVariantKey,
     getPaletteVariantDefinition,
     hexToRgb,
     rgbToHex,
@@ -1248,6 +1321,7 @@ if (typeof module !== "undefined" && module.exports) {
     buildPaletteName,
     generatePalette,
     generatePaletteVariants,
+    generateAdventurePaletteVariants,
     sanitizeTokenOverrides,
     hasTokenOverrides,
     serializeCanonicalOverrides,

@@ -2,10 +2,10 @@
 <!--
   @file index.html
   @layer LAYER 4: UI & EVENTS
-  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: 6-variant comparison UI, static live UI preview with WCAG AA warning, per-token color editing & reset controls, clipboard actions, and history UI bindings (styles in ./styles.css, Layer 3 in ./palette-storage.js).
-  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, 6-variant selection, per-token color overrides/resets, and saved history records via palette-storage.js.
-  @outputs Live themed UI preview, 6-variant comparison cards, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
-  @dependencies ./styles.css (Layer 4 Styles), ./palette-oklch.js (Layer 2 OKLCH), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./manifest.json, ./icon.svg, ./sw.js.
+  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: Classic (6) / Adventure (4) tabbed variant comparison UI, surprise reroll, 1-line adventure note, static live UI preview with WCAG AA warning, per-token color editing & reset controls, clipboard actions, and history UI bindings.
+  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, Classic/Adventure tab & variant selection, surprise reroll, per-token color overrides/resets, and saved history records via palette-storage.js.
+  @outputs Live themed UI preview, Classic/Adventure comparison cards, 1-line adventure note, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
+  @dependencies ./styles.css (Layer 4 Styles), ./palette-oklch.js (Layer 2 OKLCH), ./palette-adventure.js (Layer 2 Adventure), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./manifest.json, ./icon.svg, ./sw.js.
 -->
 <html lang="ja">
 <head>
@@ -121,11 +121,28 @@
       <!-- Right Column: Variant Comparison, Live UI Preview & Token Grid -->
       <div class="column-stack">
         <section class="panel" aria-labelledby="variants-heading">
-          <div class="panel-header">
-            <h2 class="panel-title" id="variants-heading">配色バリエーション</h2>
-            <span class="panel-meta" id="active-variant-label">標準 (standard)</span>
+          <div class="panel-header variant-panel-header">
+            <div class="variant-heading-group">
+              <h2 class="panel-title" id="variants-heading">配色バリエーション</h2>
+              <span class="panel-meta" id="active-variant-label">標準 (standard)</span>
+            </div>
+            <div class="variant-mode-tabs" role="tablist" aria-label="定番または冒険してみるの切替">
+              <button type="button" id="tab-classic-button" class="variant-mode-tab" data-variant-tab="classic" role="tab" aria-selected="true">
+                定番 (6)
+              </button>
+              <button type="button" id="tab-adventure-button" class="variant-mode-tab" data-variant-tab="adventure" role="tab" aria-selected="false">
+                冒険してみる (4)
+              </button>
+            </div>
           </div>
-          <div class="variant-grid" id="variant-grid" role="group" aria-label="6テイストの配色バリエーション比較"></div>
+          <div class="adventure-toolbar" id="adventure-toolbar" hidden>
+            <span class="adventure-toolbar-hint">基準色から大胆に展開するOKLCH提案</span>
+            <button type="button" id="reroll-surprise-button" class="reroll-surprise-button">
+              別のおまかせを引く
+            </button>
+          </div>
+          <div class="variant-grid" id="variant-grid" role="group" aria-label="配色バリエーション比較"></div>
+          <p class="adventure-note-banner" id="adventure-note-banner" hidden></p>
         </section>
 
         <section class="panel" aria-labelledby="preview-heading">
@@ -189,6 +206,8 @@
 
   <!-- Layer 2 (OKLCH Pure Logic) -->
   <script src="./palette-oklch.js"></script>
+  <!-- Layer 2 (Adventure Pure Logic) -->
+  <script src="./palette-adventure.js"></script>
   <!-- Layer 1 (Config & Constants) & Layer 2 (Pure Logic) -->
   <script src="./palette-core.js"></script>
   <!-- Layer 3 (Formatters & Storage) -->
@@ -206,13 +225,29 @@
       deletePaletteFromHistory,
     } = globalThis.PoppoPaletteStorage;
 
+    const {
+      DEFAULT_SURPRISE_VARIANT,
+      isSurpriseVariant,
+      pickRandomSurpriseVariant,
+      getAdventureNote,
+    } = globalThis.PoppoPaletteAdventure;
+
     const applicationState = {
       seedHex: PALETTE_CONFIG.defaultSeedHex,
       mode: PALETTE_CONFIG.defaultMode,
       variant: PALETTE_CONFIG.defaultVariant,
+      activeVariantTab: "classic",
+      lastClassicVariant: PALETTE_CONFIG.defaultVariant,
+      lastAdventureVariant: "adv_complement",
+      surpriseVariant: DEFAULT_SURPRISE_VARIANT,
       overrides: {},
       activeExportTab: "ai",
       variants: generatePaletteVariants(PALETTE_CONFIG.defaultSeedHex, PALETTE_CONFIG.defaultMode),
+      adventureVariants: generateAdventurePaletteVariants(
+        PALETTE_CONFIG.defaultSeedHex,
+        PALETTE_CONFIG.defaultMode,
+        DEFAULT_SURPRISE_VARIANT
+      ),
       currentPalette: generatePalette(
         PALETTE_CONFIG.defaultSeedHex,
         PALETTE_CONFIG.defaultMode,
@@ -242,7 +277,12 @@
       historyCount: document.getElementById("history-count"),
       historyList: document.getElementById("history-list"),
       activeVariantLabel: document.getElementById("active-variant-label"),
+      tabClassicButton: document.getElementById("tab-classic-button"),
+      tabAdventureButton: document.getElementById("tab-adventure-button"),
+      adventureToolbar: document.getElementById("adventure-toolbar"),
+      rerollSurpriseButton: document.getElementById("reroll-surprise-button"),
       variantGrid: document.getElementById("variant-grid"),
+      adventureNoteBanner: document.getElementById("adventure-note-banner"),
       previewModeLabel: document.getElementById("preview-mode-label"),
       accentContrastBadge: document.getElementById("accent-contrast-badge"),
       resetAllOverridesButton: document.getElementById("reset-all-overrides-button"),
@@ -331,13 +371,24 @@
       });
     }
 
-    function renderVariantGrid(variantRecords, selectedVariantKey) {
+    function renderVariantGrid(activeRecords, selectedVariantKey, activeTab) {
+      const isAdventureTab = activeTab === "adventure";
       const activeDefinition = getPaletteVariantDefinition(selectedVariantKey);
       domElements.activeVariantLabel.textContent = `${activeDefinition.label} (${activeDefinition.key})`;
+      domElements.tabClassicButton.setAttribute("aria-selected", String(!isAdventureTab));
+      domElements.tabAdventureButton.setAttribute("aria-selected", String(isAdventureTab));
+      domElements.adventureToolbar.hidden = !isAdventureTab;
+      domElements.variantGrid.classList.toggle("is-adventure-grid", isAdventureTab);
+
+      const adventureNote = isAdventureVariantKey(selectedVariantKey)
+        ? getAdventureNote(selectedVariantKey, applicationState.seedHex)
+        : "";
+      domElements.adventureNoteBanner.textContent = adventureNote;
+      domElements.adventureNoteBanner.hidden = adventureNote.length === 0;
 
       const fragment = document.createDocumentFragment();
 
-      variantRecords.forEach((variantRecord) => {
+      activeRecords.forEach((variantRecord) => {
         const variantDefinition = getPaletteVariantDefinition(variantRecord.variant);
         const isSelected = variantRecord.variant === selectedVariantKey;
 
@@ -653,16 +704,21 @@
     }
 
     function applySelectedPaletteAndRender() {
+      const isAdventure = isAdventureVariantKey(applicationState.variant);
+      applicationState.activeVariantTab = isAdventure ? "adventure" : "classic";
+      const activeList = isAdventure
+        ? applicationState.adventureVariants
+        : applicationState.variants;
       const baseRecord =
-        applicationState.variants.find((entry) => entry.variant === applicationState.variant) ||
-        applicationState.variants[0];
+        activeList.find((entry) => entry.variant === applicationState.variant) ||
+        generatePalette(applicationState.seedHex, applicationState.mode, applicationState.variant);
       const effectiveRecord = applyTokenOverrides(baseRecord, applicationState.overrides);
       applicationState.overrides = effectiveRecord.overrides;
       applicationState.currentPalette = effectiveRecord;
 
       applyThemeVariables(effectiveRecord);
       renderControlsState(effectiveRecord);
-      renderVariantGrid(applicationState.variants, applicationState.variant);
+      renderVariantGrid(activeList, applicationState.variant, applicationState.activeVariantTab);
       renderLivePreview(effectiveRecord);
       renderTokenGrid(effectiveRecord);
       renderExportPreview(effectiveRecord);
@@ -671,12 +727,28 @@
     function updatePaletteAndRender(nextSeedHex, nextMode, nextVariant, nextOverrides) {
       applicationState.seedHex = nextSeedHex;
       applicationState.mode = nextMode;
-      applicationState.variant = normalizePaletteVariant(
+      const resolvedVariant = normalizePaletteVariant(
         nextVariant !== undefined ? nextVariant : applicationState.variant
       );
+      applicationState.variant = resolvedVariant;
+      if (isAdventureVariantKey(resolvedVariant)) {
+        applicationState.activeVariantTab = "adventure";
+        applicationState.lastAdventureVariant = resolvedVariant;
+        if (isSurpriseVariant(resolvedVariant)) {
+          applicationState.surpriseVariant = resolvedVariant;
+        }
+      } else {
+        applicationState.activeVariantTab = "classic";
+        applicationState.lastClassicVariant = resolvedVariant;
+      }
       applicationState.overrides =
         nextOverrides !== undefined ? sanitizeTokenOverrides(nextOverrides) : {};
       applicationState.variants = generatePaletteVariants(nextSeedHex, nextMode);
+      applicationState.adventureVariants = generateAdventurePaletteVariants(
+        nextSeedHex,
+        nextMode,
+        applicationState.surpriseVariant
+      );
       applySelectedPaletteAndRender();
     }
 
@@ -734,6 +806,38 @@
         });
       });
 
+      [domElements.tabClassicButton, domElements.tabAdventureButton].forEach((tabButton) => {
+        tabButton.addEventListener("click", () => {
+          const targetTab = tabButton.getAttribute("data-variant-tab");
+          if (!targetTab || targetTab === applicationState.activeVariantTab) {
+            return;
+          }
+          applicationState.activeVariantTab = targetTab;
+          applicationState.overrides = {};
+          applicationState.variant =
+            targetTab === "adventure"
+              ? applicationState.lastAdventureVariant
+              : applicationState.lastClassicVariant;
+          applySelectedPaletteAndRender();
+        });
+      });
+
+      domElements.rerollSurpriseButton.addEventListener("click", () => {
+        const nextSurpriseKey = pickRandomSurpriseVariant(applicationState.surpriseVariant);
+        applicationState.surpriseVariant = nextSurpriseKey;
+        applicationState.lastAdventureVariant = nextSurpriseKey;
+        applicationState.activeVariantTab = "adventure";
+        applicationState.variant = nextSurpriseKey;
+        applicationState.overrides = {};
+        applicationState.adventureVariants = generateAdventurePaletteVariants(
+          applicationState.seedHex,
+          applicationState.mode,
+          nextSurpriseKey
+        );
+        applySelectedPaletteAndRender();
+        showToast("別のおまかせ配色を引きました");
+      });
+
       domElements.variantGrid.addEventListener("click", (clickEvent) => {
         const variantCard = clickEvent.target.closest(".variant-card");
         if (!variantCard) {
@@ -742,6 +846,14 @@
         const targetVariant = normalizePaletteVariant(variantCard.getAttribute("data-variant"));
         if (targetVariant !== applicationState.variant || hasTokenOverrides(applicationState.overrides)) {
           applicationState.variant = targetVariant;
+          if (isAdventureVariantKey(targetVariant)) {
+            applicationState.lastAdventureVariant = targetVariant;
+            if (isSurpriseVariant(targetVariant)) {
+              applicationState.surpriseVariant = targetVariant;
+            }
+          } else {
+            applicationState.lastClassicVariant = targetVariant;
+          }
           applicationState.overrides = {};
           applySelectedPaletteAndRender();
         }
