@@ -2,7 +2,7 @@
 <!--
   @file index.html
   @layer LAYER 4: UI & EVENTS
-  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: Classic (6) / Adventure (4) tabbed variant comparison UI, surprise reroll, 1-line adventure note, static live UI preview with WCAG AA warning, per-token color editing & reset controls, clipboard actions, and history UI bindings.
+  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: Classic (6) / Adventure (4) tabbed variant comparison UI with plain-Japanese labels and hints, surprise reroll, 1-line adventure note, static live UI preview with WCAG AA warning, per-token color editing & reset controls, clipboard actions, and history UI bindings.
   @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, Classic/Adventure tab & variant selection, surprise reroll, per-token color overrides/resets, and saved history records via palette-storage.js.
   @outputs Live themed UI preview, Classic/Adventure comparison cards, 1-line adventure note, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
   @dependencies ./styles.css (Layer 4 Styles), ./palette-oklch.js (Layer 2 OKLCH), ./palette-adventure.js (Layer 2 Adventure), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./manifest.json, ./icon.svg, ./sw.js.
@@ -124,7 +124,7 @@
           <div class="panel-header variant-panel-header">
             <div class="variant-heading-group">
               <h2 class="panel-title" id="variants-heading">配色バリエーション</h2>
-              <span class="panel-meta" id="active-variant-label">標準 (standard)</span>
+              <span class="panel-meta" id="active-variant-label">標準</span>
             </div>
             <div class="variant-mode-tabs" role="tablist" aria-label="定番または冒険してみるの切替">
               <button type="button" id="tab-classic-button" class="variant-mode-tab" data-variant-tab="classic" role="tab" aria-selected="true">
@@ -136,7 +136,7 @@
             </div>
           </div>
           <div class="adventure-toolbar" id="adventure-toolbar" hidden>
-            <span class="adventure-toolbar-hint">基準色から大胆に展開するOKLCH提案</span>
+            <span class="adventure-toolbar-hint">いつもと違う組み合わせを提案</span>
             <button type="button" id="reroll-surprise-button" class="reroll-surprise-button">
               別のおまかせを引く
             </button>
@@ -148,7 +148,7 @@
         <section class="panel" aria-labelledby="preview-heading">
           <div class="panel-header">
             <h2 class="panel-title" id="preview-heading">ライブUIプレビュー</h2>
-            <span class="panel-meta" id="preview-mode-label">dark / standard / #2563EB</span>
+            <span class="panel-meta" id="preview-mode-label">dark / 標準 / #2563EB</span>
           </div>
           <p class="preview-static-note">※配色確認用の静的プレビュー</p>
 
@@ -371,10 +371,38 @@
       });
     }
 
+    const VARIANT_CARD_HINTS = Object.freeze({
+      standard: "迷ったらこれ",
+      vivid: "メリハリ強めの鮮やか系",
+      muted: "落ち着いた大人トーン",
+      soft: "優しく軽やかな雰囲気",
+      mono: "色味ひかえめのシック系",
+      paper: "ボタンが映える静かな配色",
+      adv_complement: "ボタンがいちばん目立つ",
+      adv_invert: "背景をガラッと変える",
+      adv_bold: "選んだ色を全面に",
+    });
+
+    function getVariantCardHint(variant) {
+      if (typeof variant !== "string") {
+        return "";
+      }
+      if (variant.startsWith("adv_surprise_")) {
+        return "引くたびに変わる";
+      }
+      return Object.prototype.hasOwnProperty.call(VARIANT_CARD_HINTS, variant)
+        ? VARIANT_CARD_HINTS[variant]
+        : "";
+    }
+
+    function getVariantDisplayLabel(variant) {
+      const definition = getPaletteVariantDefinition(variant);
+      return definition && typeof definition.label === "string" ? definition.label : "";
+    }
+
     function renderVariantGrid(activeRecords, selectedVariantKey, activeTab) {
       const isAdventureTab = activeTab === "adventure";
-      const activeDefinition = getPaletteVariantDefinition(selectedVariantKey);
-      domElements.activeVariantLabel.textContent = `${activeDefinition.label} (${activeDefinition.key})`;
+      domElements.activeVariantLabel.textContent = getVariantDisplayLabel(selectedVariantKey);
       domElements.tabClassicButton.setAttribute("aria-selected", String(!isAdventureTab));
       domElements.tabAdventureButton.setAttribute("aria-selected", String(isAdventureTab));
       domElements.adventureToolbar.hidden = !isAdventureTab;
@@ -390,6 +418,8 @@
 
       activeRecords.forEach((variantRecord) => {
         const variantDefinition = getPaletteVariantDefinition(variantRecord.variant);
+        const displayLabel = getVariantDisplayLabel(variantRecord.variant);
+        const cardHint = getVariantCardHint(variantRecord.variant);
         const isSelected = variantRecord.variant === selectedVariantKey;
 
         const variantButton = document.createElement("button");
@@ -399,7 +429,7 @@
         variantButton.setAttribute("aria-pressed", String(isSelected));
         variantButton.setAttribute(
           "aria-label",
-          `配色バリエーション ${variantDefinition.label} (${variantDefinition.key})`
+          cardHint ? `配色バリエーション ${displayLabel}（${cardHint}）` : `配色バリエーション ${displayLabel}`
         );
 
         const swatchBar = document.createElement("span");
@@ -420,11 +450,11 @@
 
         const labelElement = document.createElement("span");
         labelElement.className = "variant-label";
-        labelElement.textContent = variantDefinition.label;
+        labelElement.textContent = displayLabel;
 
         const keyElement = document.createElement("span");
         keyElement.className = "variant-key";
-        keyElement.textContent = variantDefinition.key;
+        keyElement.textContent = cardHint;
 
         variantButton.appendChild(swatchBar);
         variantButton.appendChild(labelElement);
@@ -448,7 +478,7 @@
       const wcagGrade =
         accentContrastRatio >= 7 ? "AAA" : accentContrastRatio >= 4.5 ? "AA" : "AA未満";
 
-      domElements.previewModeLabel.textContent = `${paletteRecord.mode} / ${paletteRecord.variant} / ${paletteRecord.seedHex}`;
+      domElements.previewModeLabel.textContent = `${paletteRecord.mode} / ${getVariantDisplayLabel(paletteRecord.variant)} / ${paletteRecord.seedHex}`;
       domElements.accentContrastBadge.textContent = `Contrast ${accentContrastRatio.toFixed(1)}:1 (${wcagGrade})`;
       domElements.accentContrastBadge.classList.toggle("is-contrast-warning", isBelowAa);
       domElements.accentContrastBadge.setAttribute(
@@ -661,7 +691,7 @@
 
         const metaElement = document.createElement("span");
         metaElement.className = "history-submeta";
-        metaElement.textContent = `${record.mode} · ${normalizedVariant} · ${formatShortTimestamp(record.createdAt)}`;
+        metaElement.textContent = `${record.mode} · ${getVariantDisplayLabel(normalizedVariant)} · ${formatShortTimestamp(record.createdAt)}`;
 
         infoContainer.appendChild(nameElement);
         infoContainer.appendChild(metaElement);

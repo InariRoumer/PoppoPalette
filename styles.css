@@ -1032,13 +1032,13 @@
 
     .variant-key {
       display: block;
-      font-family: var(--font-mono);
+      font-family: var(--font-sans);
       font-size: 0.68rem;
+      line-height: 1.35;
       color: var(--app-text-muted);
-      margin-top: 2px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      margin-top: 3px;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     .adventure-note-banner {

@@ -265,19 +265,19 @@
     if (!isAdventureVariant(variantKey)) return "";
     const isAchromatic = oklch.hexToOklch(seedHex).c < ADVENTURE_CONFIG.achromaticChromaThreshold;
     if (variantKey === "adv_complement") {
-      return isAchromatic ? "無彩色のためおすすめの差し色（コバルト）をボタンに提案しました" : "基準色の補色（+180°）をボタンに採用しました";
+      return isAchromatic ? "無彩色のため、おすすめの差し色（コバルト）をボタンに使いました" : "選んだ色と反対の色をボタンに使いました";
     }
     if (variantKey === "adv_invert") {
-      return isAchromatic ? "無彩色のためニュートラルな背景におすすめの差し色（エメラルド）を提案しました" : "背景に基準色の補色（+180°）を敷き、基準色をボタンへ反転しました";
+      return isAchromatic ? "無彩色のため、落ち着いた背景におすすめの差し色（エメラルド）を使いました" : "背景を反対の色にして、選んだ色をボタンに残しました";
     }
     if (variantKey === "adv_bold") {
-      return isAchromatic ? "無彩色のためおすすめの差し色（テラコッタ色面＋反対色ボタン）を提案しました" : "基準色で背景を大胆に染め、反対寄りの色相（+160°）をボタンに置きました";
+      return isAchromatic ? "無彩色のため、あたたかい色の背景に相性のいい差し色を使いました" : "背景を大胆に染めて、相性のいい色をボタンに使いました";
     }
     const parsed = parseSurpriseVariant(variantKey);
-    if (isAchromatic) return `無彩色のためおすすめの差し色ベースで色相 +${parsed.accentShift}° のボタンを提案しました（おまかせ）`;
+    if (isAchromatic) return "無彩色のため、おすすめの差し色をランダムに組み合わせました";
     return parsed.bgShift === 0
-      ? `基準色系の背景に色相 +${parsed.accentShift}° のボタンを組み合わせました（おまかせ）`
-      : `背景を色相 +${parsed.bgShift}° へ振り、ボタンに色相 +${parsed.accentShift}° を組み合わせました（おまかせ）`;
+      ? "選んだ色になじむ背景に、いつもと違う色のボタンを組み合わせました"
+      : "背景とボタンに、いつもと違う色を組み合わせました";
   }
 
   const adventureApi = Object.freeze({
