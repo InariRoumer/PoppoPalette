@@ -1,10 +1,10 @@
 /**
  * @file app-ui.js
  * @layer LAYER 4 (UI & EVENTS)
- * @responsibility DOM描画・イベント配線・タブ/履歴/個別微調整/パレット画像共有/Web Share Target受信のUI制御（写真抽出UIは app-photo-ui.js、バリエーション/プレビュー描画は app-variant-view.js へ委譲）
- * @inputs ユーザー操作（DOMイベント）、共有画像Blob、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport / PoppoPaletteShareTarget / PoppoPalettePhotoUi / PoppoPaletteVariantView
+ * @responsibility 状態管理・イベント配線・起動制御・クリップボード/パレット画像共有/Web Share Target受信のUI制御（写真抽出UIは app-photo-ui.js、バリエーション/プレビュー描画は app-variant-view.js、トークン/出力/履歴描画は app-detail-view.js へ委譲）
+ * @inputs ユーザー操作（DOMイベント）、共有画像Blob、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport / PoppoPaletteShareTarget / PoppoPalettePhotoUi / PoppoPaletteVariantView / PoppoPaletteDetailView
  * @outputs DOM更新、CSSカスタムプロパティ反映、クリップボードコピー、PNG共有・保存呼び出し、localStorage永続化呼び出し
- * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./palette-share-target.js, ./app-photo-ui.js, ./app-variant-view.js
+ * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./palette-share-target.js, ./app-photo-ui.js, ./app-variant-view.js, ./app-detail-view.js
  */
 // === [LAYER 4: UI & EVENTS] ===
 
@@ -37,6 +37,7 @@
     } = globalThis.PoppoPalettePhotoUi;
 
     const { getVariantDisplayLabel, renderVariantGrid: renderVariantGridView, renderLivePreview: renderLivePreviewView } = globalThis.PoppoPaletteVariantView;
+    const { renderTokenGrid: renderTokenGridView, renderExportPreview: renderExportPreviewView, renderHistoryList: renderHistoryListView } = globalThis.PoppoPaletteDetailView;
 
     const applicationState = {
       seedHex: PALETTE_CONFIG.defaultSeedHex,
@@ -203,231 +204,25 @@
       showToast("別のおまかせ配色を引きました");
     }
 
-    function ensureTokenGridStructure() {
-      if (domElements.tokenGrid.children.length === PALETTE_CONFIG.tokenDefinitions.length) {
-        return;
-      }
-
-      const fragment = document.createDocumentFragment();
-
-      PALETTE_CONFIG.tokenDefinitions.forEach((definition) => {
-        const tokenCard = document.createElement("div");
-        tokenCard.className = "token-card";
-        tokenCard.setAttribute("data-token-key", definition.key);
-
-        const pickerLabel = document.createElement("label");
-        pickerLabel.className = "token-picker-label";
-        pickerLabel.setAttribute("title", `${definition.key} (${definition.description}) の色を微調整`);
-
-        const pickerInput = document.createElement("input");
-        pickerInput.type = "color";
-        pickerInput.className = "token-color-input";
-        pickerInput.setAttribute("data-token-picker-key", definition.key);
-        pickerInput.setAttribute(
-          "aria-label",
-          `${definition.key} (${definition.description}) の色を編集`
-        );
-        pickerLabel.appendChild(pickerInput);
-
-        const metaContainer = document.createElement("div");
-        metaContainer.className = "token-meta";
-
-        const keyRow = document.createElement("div");
-        keyRow.className = "token-key-row";
-
-        const keyElement = document.createElement("span");
-        keyElement.className = "token-key";
-        keyElement.textContent = definition.key;
-
-        const editedBadge = document.createElement("span");
-        editedBadge.className = "token-edited-badge";
-        editedBadge.textContent = "調整済";
-        editedBadge.hidden = true;
-
-        keyRow.appendChild(keyElement);
-        keyRow.appendChild(editedBadge);
-
-        const descriptionElement = document.createElement("span");
-        descriptionElement.className = "token-description";
-        descriptionElement.textContent = definition.description;
-
-        metaContainer.appendChild(keyRow);
-        metaContainer.appendChild(descriptionElement);
-
-        const actionsContainer = document.createElement("div");
-        actionsContainer.className = "token-actions";
-
-        const copyButton = document.createElement("button");
-        copyButton.type = "button";
-        copyButton.className = "token-copy-button";
-        copyButton.setAttribute("data-token-copy-key", definition.key);
-
-        const resetButton = document.createElement("button");
-        resetButton.type = "button";
-        resetButton.className = "token-reset-button";
-        resetButton.setAttribute("data-token-reset-key", definition.key);
-        resetButton.setAttribute("aria-label", `${definition.key} の微調整を元に戻す`);
-        resetButton.textContent = "戻す";
-        resetButton.hidden = true;
-
-        actionsContainer.appendChild(copyButton);
-        actionsContainer.appendChild(resetButton);
-
-        tokenCard.appendChild(pickerLabel);
-        tokenCard.appendChild(metaContainer);
-        tokenCard.appendChild(actionsContainer);
-        fragment.appendChild(tokenCard);
-      });
-
-      domElements.tokenGrid.replaceChildren(fragment);
-    }
-
     function renderTokenGrid(paletteRecord) {
-      ensureTokenGridStructure();
-      const activeOverrides = sanitizeTokenOverrides(paletteRecord.overrides);
-      const hasAnyOverrides = Object.keys(activeOverrides).length > 0;
-      domElements.resetAllOverridesButton.disabled = !hasAnyOverrides;
-
-      PALETTE_CONFIG.tokenDefinitions.forEach((definition) => {
-        const hexValue = paletteRecord.tokens[definition.key];
-        const isOverridden = Object.prototype.hasOwnProperty.call(activeOverrides, definition.key);
-        const tokenCard = domElements.tokenGrid.querySelector(
-          `.token-card[data-token-key="${definition.key}"]`
-        );
-        if (!tokenCard) {
-          return;
-        }
-
-        tokenCard.classList.toggle("is-customized", isOverridden);
-
-        const pickerLabel = tokenCard.querySelector(".token-picker-label");
-        if (pickerLabel) {
-          pickerLabel.style.backgroundColor = hexValue;
-        }
-
-        const pickerInput = tokenCard.querySelector(".token-color-input");
-        if (pickerInput && pickerInput.value.toUpperCase() !== hexValue) {
-          pickerInput.value = hexValue;
-        }
-
-        const editedBadge = tokenCard.querySelector(".token-edited-badge");
-        if (editedBadge) {
-          editedBadge.hidden = !isOverridden;
-        }
-
-        const copyButton = tokenCard.querySelector(".token-copy-button");
-        if (copyButton) {
-          copyButton.textContent = hexValue;
-          copyButton.setAttribute("data-token-copy-hex", hexValue);
-          copyButton.setAttribute(
-            "aria-label",
-            `${definition.key} (${definition.description}) ${hexValue} をコピー`
-          );
-        }
-
-        const resetButton = tokenCard.querySelector(".token-reset-button");
-        if (resetButton) {
-          resetButton.hidden = !isOverridden;
-        }
+      renderTokenGridView({
+        ...domElements, tokenMetaList: PALETTE_CONFIG.tokenDefinitions, paletteRecord,
+        overrides: paletteRecord.overrides, sanitizeTokenOverrides,
       });
     }
 
     function renderExportPreview(paletteRecord) {
-      let formattedOutput = "";
-      if (applicationState.activeExportTab === "css") {
-        formattedOutput = formatCssVariables(paletteRecord);
-      } else if (applicationState.activeExportTab === "json") {
-        formattedOutput = formatPaletteJson(paletteRecord);
-      } else {
-        formattedOutput = formatAiPrompt(paletteRecord);
-      }
-      domElements.exportCodePreview.textContent = formattedOutput;
-
-      domElements.previewTabButtons.forEach((tabButton) => {
-        const isSelected =
-          tabButton.getAttribute("data-format") === applicationState.activeExportTab;
-        tabButton.setAttribute("aria-selected", String(isSelected));
+      renderExportPreviewView({
+        ...domElements, paletteRecord, activeExportTab: applicationState.activeExportTab,
+        formatCssVariables, formatAiPrompt, formatPaletteJson,
       });
-    }
-
-    function formatShortTimestamp(isoTimestamp) {
-      if (typeof isoTimestamp !== "string" || isoTimestamp.length < 16) {
-        return "";
-      }
-      return `${isoTimestamp.slice(5, 10)} ${isoTimestamp.slice(11, 16)}`;
     }
 
     function renderHistoryList() {
-      const historyRecords = applicationState.history;
-      domElements.historyCount.textContent = `${historyRecords.length}件`;
-
-      if (historyRecords.length === 0) {
-        const emptyElement = document.createElement("li");
-        emptyElement.className = "history-empty";
-        emptyElement.textContent = "まだ履歴がありません。「履歴に保存」で現在の配色を記録できます。";
-        domElements.historyList.replaceChildren(emptyElement);
-        return;
-      }
-
-      const fragment = document.createDocumentFragment();
-
-      historyRecords.forEach((record) => {
-        const normalizedVariant = normalizePaletteVariant(record.variant);
-        const listItem = document.createElement("li");
-        listItem.className = "history-item";
-
-        const restoreButton = document.createElement("button");
-        restoreButton.type = "button";
-        restoreButton.className = "history-restore-button";
-        restoreButton.setAttribute("data-restore-id", record.id);
-        restoreButton.setAttribute("aria-label", `${record.name} を復元`);
-
-        const swatchStrip = document.createElement("span");
-        swatchStrip.className = "history-swatch-strip";
-        swatchStrip.setAttribute("aria-hidden", "true");
-
-        const stripColors = [
-          record.tokens.bg,
-          record.tokens.surface,
-          record.tokens.accent,
-          record.tokens.text,
-        ];
-        stripColors.forEach((chipHex) => {
-          const chipElement = document.createElement("span");
-          chipElement.style.backgroundColor = chipHex;
-          swatchStrip.appendChild(chipElement);
-        });
-
-        const infoContainer = document.createElement("span");
-        infoContainer.className = "history-info";
-
-        const nameElement = document.createElement("span");
-        nameElement.className = "history-name";
-        nameElement.textContent = record.name;
-
-        const metaElement = document.createElement("span");
-        metaElement.className = "history-submeta";
-        metaElement.textContent = `${record.mode} · ${getVariantDisplayLabel(normalizedVariant)} · ${formatShortTimestamp(record.createdAt)}`;
-
-        infoContainer.appendChild(nameElement);
-        infoContainer.appendChild(metaElement);
-
-        restoreButton.appendChild(swatchStrip);
-        restoreButton.appendChild(infoContainer);
-
-        const deleteButton = document.createElement("button");
-        deleteButton.type = "button";
-        deleteButton.className = "history-delete-button";
-        deleteButton.setAttribute("data-delete-id", record.id);
-        deleteButton.setAttribute("aria-label", `${record.name} を履歴から削除`);
-        deleteButton.textContent = "×";
-
-        listItem.appendChild(restoreButton);
-        listItem.appendChild(deleteButton);
-        fragment.appendChild(listItem);
+      renderHistoryListView({
+        ...domElements, history: applicationState.history,
+        getVariantDisplayLabel, normalizePaletteVariant,
       });
-
-      domElements.historyList.replaceChildren(fragment);
     }
 
     function renderQuickPresets() {

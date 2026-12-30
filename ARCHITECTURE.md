@@ -15,11 +15,12 @@
 - `palette-share-target.js` — **Layer 4 (Web Share Target Receiver)**. Parses `?shared=*` query (`parseShareQuery`, `buildCleanUrlWithoutShareParam`), consumes the shared image once from temporary Cache Storage (`poppopalette-share-temp`), immediately deletes it, and cleans the URL via `history.replaceState`.
 - `app-photo-ui.js` — **Layer 4 (Photo Extract UI Controller)**. Isolated controller (`createPhotoExtractController`) managing photo/camera file inputs, scaled canvas preview, 5-chip candidates, 7×7px eyedropper marker, and canvas memory cleanup (`app-ui.js → app-photo-ui.js → palette-image-extract.js`).
 - `app-variant-view.js` — **Layer 4 (Variant & Preview View)**. Plain-Japanese variant labels/hints (`VARIANT_CARD_HINTS`, `getVariantCardHint`, `getVariantDisplayLabel`), classic accent auto-adjust predicate (`shouldShowAccentAdjustNote`), mini-thumbnail grid renderer (`renderVariantGrid`), and live preview metadata renderer (`renderLivePreview`).
-- `app-ui.js` — **Layer 4 (UI & Events)**. Application state, token editor/reset, clipboard, history UI, event wiring, and delegation to `app-photo-ui.js`, `app-variant-view.js`, `palette-card-export.js`, and `palette-share-target.js`.
-- `index.html` — **Layer 4 (HTML Shell)**. PWA markup structure and classic script loader (`./styles.css`, `./palette-oklch.js`, `./palette-adventure.js`, `./palette-core.js`, `./palette-storage.js`, `./palette-image-extract.js`, `./palette-card-export.js`, `./palette-share-target.js`, `./app-photo-ui.js`, `./app-variant-view.js`, `./app-ui.js`); zero inline `<script>`.
+- `app-detail-view.js` — **Layer 4 (Detail Panel View)**. Isolated renderers for the 8-token per-color editor grid with DOM reuse (`ensureTokenGridStructure`, `renderTokenGrid`), 3-format code export preview (`renderExportPreview`), and saved history list with 4-color mini swatches & Japanese variant labels (`renderHistoryList`, `formatShortTimestamp`).
+- `app-ui.js` — **Layer 4 (UI & Events)**. Application state, event wiring, startup orchestration, clipboard, and delegation to `app-photo-ui.js`, `app-variant-view.js`, `app-detail-view.js`, `palette-card-export.js`, and `palette-share-target.js`.
+- `index.html` — **Layer 4 (HTML Shell)**. PWA markup structure and classic 11-script loader (`./palette-oklch.js` → `./palette-adventure.js` → `./palette-core.js` → `./palette-storage.js` → `./palette-image-extract.js` → `./palette-card-export.js` → `./palette-share-target.js` → `./app-photo-ui.js` → `./app-variant-view.js` → `./app-detail-view.js` → `./app-ui.js`); zero inline `<script>`.
 - `styles.css` — **Layer 4 (Styles)**. Responsive 2-column/1-column layouts, photo extraction panel & 5-column candidate chips, Classic (3×2 / 2×3) and Adventure (2×2) mini-thumbnail grids, tab/note styling, and `--app-*` token consumption.
 - `manifest.json` — PWA Web App Manifest (`standalone`, relative `./` paths, `share_target` POST `./share-target` for image files).
-- `sw.js` — Offline-first Service Worker (`CACHE_NAME = "poppopalette-v1.7.2"`). Pre-caches static assets (including `./app-variant-view.js`), intercepts POST `./share-target` into temporary cache `poppopalette-share-temp` with 303 redirect to `./?shared=1|invalid`, protects `SHARE_CACHE_NAME` on `activate`, and falls back `?shared=*` navigations to `./index.html`.
+- `sw.js` — Offline-first Service Worker (`CACHE_NAME = "poppopalette-v1.7.3"`). Pre-caches static assets (including `./app-detail-view.js`), intercepts POST `./share-target` into temporary cache `poppopalette-share-temp` with 303 redirect to `./?shared=1|invalid`, protects `SHARE_CACHE_NAME` on `activate`, and falls back `?shared=*` navigations to `./index.html`.
 - `icon.svg` — Scalable vector icon (`any` / `maskable`).
 - `ARCHITECTURE.md` — This design map.
 
@@ -27,12 +28,12 @@
 
 ## 2. Four-Layer Architecture & Dependency Rules
 
-Dependencies flow strictly **downward only** (`app-ui.js [L4] → palette-storage.js [L3] → palette-core.js [L1/L2] → palette-adventure.js [L2] → palette-oklch.js [L2]`, `app-ui.js [L4] → app-photo-ui.js [L4] → palette-image-extract.js [L2]`, `app-ui.js [L4] → app-variant-view.js / palette-card-export.js / palette-share-target.js [L4]`):
+Dependencies flow strictly **downward only** (`app-ui.js [L4] → palette-storage.js [L3] → palette-core.js [L1/L2] → palette-adventure.js [L2] → palette-oklch.js [L2]`, `app-ui.js [L4] → app-photo-ui.js [L4] → palette-image-extract.js [L2]`, `app-ui.js [L4] → app-variant-view.js / app-detail-view.js / palette-card-export.js / palette-share-target.js [L4]`):
 
 1. **`LAYER 1: CONFIG & CONSTANTS`** (`palette-core.js`) — `PALETTE_VARIANTS` (6 classic tastes) and `PALETTE_CONFIG` (schema v1.0 constants, WCAG thresholds, curves, 8 token definitions, quick presets).
 2. **`LAYER 2: PURE LOGIC`** (`palette-core.js` → `palette-adventure.js` → `palette-oklch.js`; standalone `palette-image-extract.js`) — 0 references to `document`, `window`, or `localStorage`. `palette-core.js` delegates `"paper"` to `palette-oklch.js` and `"adv_*"` to `palette-adventure.js`.
 3. **`LAYER 3: FORMATTERS & STORAGE`** (`palette-storage.js`) — 0 references to `document`. Serializes CSS/AI/JSON, deduplicates consecutive saves by 4-tuple `(seedHex, mode, variant, canonical overrides)`, and falls back legacy/unknown `variant` or missing `overrides` to `"standard"` / `{}`.
-4. **`LAYER 4: UI & EVENTS`** (`index.html` + `app-ui.js` + `app-variant-view.js` + `app-photo-ui.js` + `palette-card-export.js` + `palette-share-target.js` + `styles.css`) — `index.html` defines markup and script order; `app-variant-view.js` renders variant cards & preview metadata; `app-photo-ui.js` handles photo/shared canvas extraction UI; `app-ui.js` orchestrates state/events; `palette-card-export.js` & `palette-share-target.js` handle PNG sharing and incoming shares.
+4. **`LAYER 4: UI & EVENTS`** (`index.html` + `app-ui.js` + `app-variant-view.js` + `app-detail-view.js` + `app-photo-ui.js` + `palette-card-export.js` + `palette-share-target.js` + `styles.css`) — `index.html` defines markup and 11-script load order; `app-variant-view.js` renders variant cards & preview metadata; `app-detail-view.js` renders token editor, code export preview, and history list; `app-photo-ui.js` handles photo/shared canvas extraction UI; `app-ui.js` orchestrates state/events; `palette-card-export.js` & `palette-share-target.js` handle PNG sharing and incoming shares.
 
 ---
 
@@ -54,7 +55,8 @@ generatePaletteVariants (6 classic) / generateAdventurePaletteVariants (4 advent
         └─► Effective PaletteRecord { version, id, name, seedHex, mode, variant, overrides, tokens, createdAt }
   │
   ├──► [Layer 4: app-variant-view.js] renderVariantGrid (+ getAdventureNote) / renderLivePreview
-  ├──► [Layer 4: app-ui.js] applyThemeVariables / renderTokenGrid / renderExportPreview / renderHistoryList
+  ├──► [Layer 4: app-detail-view.js] renderTokenGrid / renderExportPreview / renderHistoryList
+  ├──► [Layer 4: app-ui.js] applyThemeVariables / renderControlsState / event wiring
   ├──► [Layer 4: palette-card-export.js] buildPaletteCardModel -> Canvas 2D PNG -> Web Share / Download [non-persistent]
   ├──► [Layer 3: palette-storage.js] formatCssVariables / formatAiPrompt / formatPaletteJson
   └──► [Layer 3: palette-storage.js] appendPaletteToHistory [4-tuple dedup]

@@ -21,7 +21,7 @@ updated_at: 2026-12-30
 ## 3. Verification Commands
 変更後の検証は **CLI のみ** で完結させること。**ローカルサーバー（`http.server` 等）の起動およびブラウザ検証サブエージェントの実行は禁止**。
 - **構文チェック**:
-  - `node --check ./palette-oklch.js && node --check ./palette-adventure.js && node --check ./palette-core.js && node --check ./palette-storage.js && node --check ./palette-image-extract.js && node --check ./palette-card-export.js && node --check ./palette-share-target.js && node --check ./app-photo-ui.js && node --check ./app-variant-view.js && node --check ./app-ui.js && node --check ./sw.js`
+  - `node --check ./palette-oklch.js && node --check ./palette-adventure.js && node --check ./palette-core.js && node --check ./palette-storage.js && node --check ./palette-image-extract.js && node --check ./palette-card-export.js && node --check ./palette-share-target.js && node --check ./app-photo-ui.js && node --check ./app-variant-view.js && node --check ./app-detail-view.js && node --check ./app-ui.js && node --check ./sw.js`
   - `index.html` に `src` 属性なしのインライン `<script>` が残っていないことを確認
 - **純粋性チェック**:
   - `palette-oklch.js`・`palette-adventure.js`・`palette-core.js`・`palette-image-extract.js` の `LAYER 2` 内に `document` / `window` / `localStorage` 参照が 0 件であることを正規表現で確認
