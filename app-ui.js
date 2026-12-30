@@ -1,10 +1,10 @@
 /**
  * @file app-ui.js
  * @layer LAYER 4 (UI & EVENTS)
- * @responsibility DOM描画・イベント配線・タブ/履歴/個別微調整/パレット画像共有/Web Share Target受信のUI制御（写真抽出UIは app-photo-ui.js へ委譲）
- * @inputs ユーザー操作（DOMイベント）、共有画像Blob、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport / PoppoPaletteShareTarget / PoppoPalettePhotoUi
+ * @responsibility DOM描画・イベント配線・タブ/履歴/個別微調整/パレット画像共有/Web Share Target受信のUI制御（写真抽出UIは app-photo-ui.js、バリエーション/プレビュー描画は app-variant-view.js へ委譲）
+ * @inputs ユーザー操作（DOMイベント）、共有画像Blob、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport / PoppoPaletteShareTarget / PoppoPalettePhotoUi / PoppoPaletteVariantView
  * @outputs DOM更新、CSSカスタムプロパティ反映、クリップボードコピー、PNG共有・保存呼び出し、localStorage永続化呼び出し
- * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./palette-share-target.js, ./app-photo-ui.js
+ * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./palette-share-target.js, ./app-photo-ui.js, ./app-variant-view.js
  */
 // === [LAYER 4: UI & EVENTS] ===
 
@@ -35,6 +35,8 @@
     const {
       createPhotoExtractController,
     } = globalThis.PoppoPalettePhotoUi;
+
+    const { getVariantDisplayLabel, renderVariantGrid: renderVariantGridView, renderLivePreview: renderLivePreviewView } = globalThis.PoppoPaletteVariantView;
 
     const applicationState = {
       seedHex: PALETTE_CONFIG.defaultSeedHex,
@@ -185,54 +187,6 @@
       });
     }
 
-    const VARIANT_CARD_HINTS = Object.freeze({
-      standard: "迷ったらこれ",
-      vivid: "メリハリ強めの鮮やか系",
-      muted: "落ち着いた大人トーン",
-      soft: "優しく軽やかな雰囲気",
-      mono: "色味ひかえめのシック系",
-      paper: "ボタンが映える静かな配色",
-      adv_complement: "ボタンがいちばん目立つ",
-      adv_invert: "背景をガラッと変える",
-      adv_bold: "選んだ色を全面に",
-    });
-
-    function getVariantCardHint(variant) {
-      if (typeof variant !== "string") {
-        return "";
-      }
-      if (variant.startsWith("adv_surprise_")) {
-        return "引くたびに変わる";
-      }
-      return Object.prototype.hasOwnProperty.call(VARIANT_CARD_HINTS, variant)
-        ? VARIANT_CARD_HINTS[variant]
-        : "";
-    }
-
-    function getVariantDisplayLabel(variant) {
-      const definition = getPaletteVariantDefinition(variant);
-      return definition && typeof definition.label === "string" ? definition.label : "";
-    }
-
-    function shouldShowAccentAdjustNote(activeVariantTab, effectiveRecord) {
-      if (activeVariantTab !== "classic" || !effectiveRecord || !effectiveRecord.tokens) {
-        return false;
-      }
-      const activeOverrides = sanitizeTokenOverrides(effectiveRecord.overrides);
-      if (Object.prototype.hasOwnProperty.call(activeOverrides, "accent")) {
-        return false;
-      }
-      const accentHex =
-        typeof effectiveRecord.tokens.accent === "string"
-          ? effectiveRecord.tokens.accent.toUpperCase()
-          : "";
-      const seedHex =
-        typeof effectiveRecord.seedHex === "string"
-          ? effectiveRecord.seedHex.toUpperCase()
-          : "";
-      return accentHex.length > 0 && seedHex.length > 0 && accentHex !== seedHex;
-    }
-
     function rerollSurprisePalette() {
       const nextSurpriseKey = pickRandomSurpriseVariant(applicationState.surpriseVariant);
       applicationState.surpriseVariant = nextSurpriseKey;
@@ -247,144 +201,6 @@
       );
       applySelectedPaletteAndRender();
       showToast("別のおまかせ配色を引きました");
-    }
-
-    function renderVariantGrid(activeRecords, selectedVariantKey, activeTab) {
-      const isAdventureTab = activeTab === "adventure";
-      domElements.activeVariantLabel.textContent = getVariantDisplayLabel(selectedVariantKey);
-      domElements.tabClassicButton.setAttribute("aria-selected", String(!isAdventureTab));
-      domElements.tabAdventureButton.setAttribute("aria-selected", String(isAdventureTab));
-      domElements.adventureToolbar.hidden = !isAdventureTab;
-      domElements.variantGrid.classList.toggle("is-adventure-grid", isAdventureTab);
-
-      const adventureNote = isAdventureVariantKey(selectedVariantKey)
-        ? getAdventureNote(selectedVariantKey, applicationState.seedHex)
-        : "";
-      domElements.adventureNoteBanner.textContent = adventureNote;
-      domElements.adventureNoteBanner.hidden = adventureNote.length === 0;
-
-      const fragment = document.createDocumentFragment();
-
-      activeRecords.forEach((variantRecord) => {
-        const variantDefinition = getPaletteVariantDefinition(variantRecord.variant);
-        const displayLabel = getVariantDisplayLabel(variantRecord.variant);
-        const cardHint = getVariantCardHint(variantRecord.variant);
-        const isSelected = variantRecord.variant === selectedVariantKey;
-        const isSurpriseCard = isSurpriseVariant(variantRecord.variant);
-
-        const variantButton = document.createElement("button");
-        variantButton.type = "button";
-        variantButton.className = isSurpriseCard
-          ? "variant-card variant-card-surprise-select"
-          : "variant-card";
-        variantButton.setAttribute("data-variant", variantDefinition.key);
-        variantButton.setAttribute("aria-pressed", String(isSelected));
-        variantButton.setAttribute(
-          "aria-label",
-          cardHint ? `配色バリエーション ${displayLabel}（${cardHint}）` : `配色バリエーション ${displayLabel}`
-        );
-
-        const miniPreview = document.createElement("span");
-        miniPreview.className = "variant-mini-preview";
-        miniPreview.setAttribute("aria-hidden", "true");
-        miniPreview.style.setProperty("--thumb-bg", variantRecord.tokens.bg);
-        miniPreview.style.setProperty("--thumb-surface", variantRecord.tokens.surface);
-        miniPreview.style.setProperty("--thumb-border", variantRecord.tokens.border);
-        miniPreview.style.setProperty("--thumb-text", variantRecord.tokens.text);
-        miniPreview.style.setProperty("--thumb-text-muted", variantRecord.tokens.textMuted);
-        miniPreview.style.setProperty("--thumb-accent", variantRecord.tokens.accent);
-        miniPreview.style.setProperty("--thumb-accent-text", variantRecord.tokens.accentText);
-
-        const miniSurface = document.createElement("span");
-        miniSurface.className = "variant-mini-surface";
-
-        const miniLines = document.createElement("span");
-        miniLines.className = "variant-mini-lines";
-
-        const primaryLine = document.createElement("span");
-        primaryLine.className = "variant-mini-line is-primary";
-
-        const mutedLine = document.createElement("span");
-        mutedLine.className = "variant-mini-line is-muted";
-
-        miniLines.appendChild(primaryLine);
-        miniLines.appendChild(mutedLine);
-
-        const miniButton = document.createElement("span");
-        miniButton.className = "variant-mini-button";
-
-        const miniButtonInk = document.createElement("span");
-        miniButtonInk.className = "variant-mini-button-ink";
-        miniButton.appendChild(miniButtonInk);
-
-        miniSurface.appendChild(miniLines);
-        miniSurface.appendChild(miniButton);
-        miniPreview.appendChild(miniSurface);
-
-        const labelElement = document.createElement("span");
-        labelElement.className = "variant-label";
-        labelElement.textContent = displayLabel;
-
-        const keyElement = document.createElement("span");
-        keyElement.className = "variant-key";
-        keyElement.textContent = cardHint;
-
-        variantButton.appendChild(miniPreview);
-        variantButton.appendChild(labelElement);
-        variantButton.appendChild(keyElement);
-
-        if (isSurpriseCard) {
-          const surpriseSlot = document.createElement("div");
-          surpriseSlot.className = isSelected
-            ? "variant-card-slot is-surprise-slot is-selected"
-            : "variant-card-slot is-surprise-slot";
-
-          const rerollButton = document.createElement("button");
-          rerollButton.type = "button";
-          rerollButton.className = "variant-reroll-button";
-          rerollButton.setAttribute("data-action", "reroll-surprise");
-          rerollButton.setAttribute("aria-label", "別のおまかせ配色を引き直す");
-          rerollButton.textContent = "↻ 引き直す";
-          rerollButton.addEventListener("click", (clickEvent) => {
-            clickEvent.stopPropagation();
-            rerollSurprisePalette();
-          });
-
-          surpriseSlot.appendChild(variantButton);
-          surpriseSlot.appendChild(rerollButton);
-          fragment.appendChild(surpriseSlot);
-        } else {
-          fragment.appendChild(variantButton);
-        }
-      });
-
-      domElements.variantGrid.replaceChildren(fragment);
-    }
-
-    function renderLivePreview(paletteRecord, activeVariantTab = applicationState.activeVariantTab) {
-      const accentContrastRatio = getContrastRatio(
-        paletteRecord.tokens.accentText,
-        paletteRecord.tokens.accent
-      );
-      const textBgContrastRatio = getContrastRatio(
-        paletteRecord.tokens.text,
-        paletteRecord.tokens.bg
-      );
-      const isBelowAa = accentContrastRatio < PALETTE_CONFIG.wcagLuminance.minimumAccentContrast;
-      const wcagGrade =
-        accentContrastRatio >= 7 ? "AAA" : accentContrastRatio >= 4.5 ? "AA" : "AA未満";
-
-      domElements.previewModeLabel.textContent = `${paletteRecord.mode} / ${getVariantDisplayLabel(paletteRecord.variant)} / ${paletteRecord.seedHex}`;
-      domElements.previewAccentAdjustNote.hidden = !shouldShowAccentAdjustNote(
-        activeVariantTab,
-        paletteRecord
-      );
-      domElements.accentContrastBadge.textContent = `Contrast ${accentContrastRatio.toFixed(1)}:1 (${wcagGrade})`;
-      domElements.accentContrastBadge.classList.toggle("is-contrast-warning", isBelowAa);
-      domElements.accentContrastBadge.setAttribute(
-        "title",
-        `accentText/accent: ${accentContrastRatio.toFixed(1)}:1 | text/bg: ${textBgContrastRatio.toFixed(1)}:1`
-      );
     }
 
     function ensureTokenGridStructure() {
@@ -648,8 +464,14 @@
 
       applyThemeVariables(effectiveRecord);
       renderControlsState(effectiveRecord);
-      renderVariantGrid(activeList, applicationState.variant, applicationState.activeVariantTab);
-      renderLivePreview(effectiveRecord, applicationState.activeVariantTab);
+      renderVariantGridView({
+        ...domElements, variants: activeList, activeVariant: applicationState.variant, activeTab: applicationState.activeVariantTab,
+        seedHex: applicationState.seedHex, isSurpriseVariant, getAdventureNote, onRerollSurprise: rerollSurprisePalette,
+      });
+      renderLivePreviewView({
+        ...domElements, paletteRecord: effectiveRecord, activeTab: applicationState.activeVariantTab, overrides: effectiveRecord.overrides,
+        getContrastRatio, minimumAccentContrast: PALETTE_CONFIG.wcagLuminance.minimumAccentContrast,
+      });
       renderTokenGrid(effectiveRecord);
       renderExportPreview(effectiveRecord);
     }
