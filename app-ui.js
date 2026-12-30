@@ -1,10 +1,10 @@
 /**
  * @file app-ui.js
  * @layer LAYER 4 (UI & EVENTS)
- * @responsibility 状態管理・イベント配線・起動制御・クリップボード/パレット画像共有/Web Share Target受信のUI制御（写真抽出UIは app-photo-ui.js、バリエーション/プレビュー描画は app-variant-view.js、トークン/出力/履歴描画は app-detail-view.js へ委譲）
- * @inputs ユーザー操作（DOMイベント）、共有画像Blob、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport / PoppoPaletteShareTarget / PoppoPalettePhotoUi / PoppoPaletteVariantView / PoppoPaletteDetailView
- * @outputs DOM更新、CSSカスタムプロパティ反映、クリップボードコピー、PNG共有・保存呼び出し、localStorage永続化呼び出し
- * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./palette-share-target.js, ./app-photo-ui.js, ./app-variant-view.js, ./app-detail-view.js
+ * @responsibility 状態管理・描画統括・起動制御・クリップボード/共有受信のオーケストレーション（写真抽出UIは app-photo-ui.js、バリエーション/プレビューは app-variant-view.js、トークン/出力/履歴は app-detail-view.js、DOMイベント配線は app-events.js へ委譲）
+ * @inputs 状態変更コールバック、共有画像Blob、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport / PoppoPaletteShareTarget / PoppoPalettePhotoUi / PoppoPaletteVariantView / PoppoPaletteDetailView / PoppoPaletteEvents
+ * @outputs DOM更新統括、CSSカスタムプロパティ反映、クリップボードコピー、起動シーケンス実行
+ * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./palette-share-target.js, ./app-photo-ui.js, ./app-variant-view.js, ./app-detail-view.js, ./app-events.js
  */
 // === [LAYER 4: UI & EVENTS] ===
 
@@ -38,6 +38,7 @@
 
     const { getVariantDisplayLabel, renderVariantGrid: renderVariantGridView, renderLivePreview: renderLivePreviewView } = globalThis.PoppoPaletteVariantView;
     const { renderTokenGrid: renderTokenGridView, renderExportPreview: renderExportPreviewView, renderHistoryList: renderHistoryListView } = globalThis.PoppoPaletteDetailView;
+    const { bindAppEvents } = globalThis.PoppoPaletteEvents;
 
     const applicationState = {
       seedHex: PALETTE_CONFIG.defaultSeedHex,
@@ -322,250 +323,22 @@
     });
 
     function bindEvents() {
-      domElements.seedColorPicker.addEventListener("input", (inputEvent) => {
-        const normalizedHex = normalizeHexColor(inputEvent.target.value);
-        if (normalizedHex) {
-          domElements.seedHexInput.value = normalizedHex;
-          updatePaletteAndRender(normalizedHex, applicationState.mode, applicationState.variant, {});
-        }
-      });
-
-      domElements.seedHexInput.addEventListener("input", (inputEvent) => {
-        const rawInputValue = inputEvent.target.value.trim();
-        const normalizedHex = normalizeHexColor(rawInputValue);
-        if (normalizedHex) {
-          updatePaletteAndRender(normalizedHex, applicationState.mode, applicationState.variant, {});
-        } else {
-          domElements.seedHexInput.setAttribute("aria-invalid", "true");
-          domElements.hexValidationMessage.textContent = "#RRGGBB 形式（6桁の16進数）で入力してください";
-        }
-      });
-
-      domElements.seedHexInput.addEventListener("blur", () => {
-        const normalizedHex = normalizeHexColor(domElements.seedHexInput.value);
-        if (normalizedHex) {
-          domElements.seedHexInput.value = normalizedHex;
-          domElements.seedHexInput.setAttribute("aria-invalid", "false");
-          domElements.hexValidationMessage.textContent = "";
-        } else {
-          domElements.seedHexInput.value = applicationState.seedHex;
-          domElements.seedHexInput.setAttribute("aria-invalid", "false");
-          domElements.hexValidationMessage.textContent = "";
-        }
-      });
-
-      domElements.presetList.addEventListener("click", (clickEvent) => {
-        const clickedButton = clickEvent.target.closest(".preset-swatch");
-        if (!clickedButton) {
-          return;
-        }
-        const presetHex = normalizeHexColor(clickedButton.getAttribute("data-hex") || "");
-        if (presetHex) {
-          domElements.seedHexInput.value = presetHex;
-          updatePaletteAndRender(presetHex, applicationState.mode, applicationState.variant, {});
-        }
-      });
-
-      photoExtractController.bindEvents();
-
-      [domElements.modeDarkButton, domElements.modeLightButton].forEach((modeButton) => {
-        modeButton.addEventListener("click", () => {
-          const targetMode = normalizePaletteMode(modeButton.getAttribute("data-mode") || "dark");
-          if (targetMode !== applicationState.mode) {
-            updatePaletteAndRender(applicationState.seedHex, targetMode, applicationState.variant, {});
-          }
-        });
-      });
-
-      [domElements.tabClassicButton, domElements.tabAdventureButton].forEach((tabButton) => {
-        tabButton.addEventListener("click", () => {
-          const targetTab = tabButton.getAttribute("data-variant-tab");
-          if (!targetTab || targetTab === applicationState.activeVariantTab) {
-            return;
-          }
-          applicationState.activeVariantTab = targetTab;
-          applicationState.overrides = {};
-          applicationState.variant =
-            targetTab === "adventure"
-              ? applicationState.lastAdventureVariant
-              : applicationState.lastClassicVariant;
-          applySelectedPaletteAndRender();
-        });
-      });
-
-      domElements.variantGrid.addEventListener("click", (clickEvent) => {
-        if (clickEvent.target.closest(".variant-reroll-button")) {
-          return;
-        }
-        const variantCard = clickEvent.target.closest(".variant-card");
-        if (!variantCard) {
-          return;
-        }
-        const targetVariant = normalizePaletteVariant(variantCard.getAttribute("data-variant"));
-        if (targetVariant !== applicationState.variant || hasTokenOverrides(applicationState.overrides)) {
-          applicationState.variant = targetVariant;
-          if (isAdventureVariantKey(targetVariant)) {
-            applicationState.lastAdventureVariant = targetVariant;
-            if (isSurpriseVariant(targetVariant)) {
-              applicationState.surpriseVariant = targetVariant;
-            }
-          } else {
-            applicationState.lastClassicVariant = targetVariant;
-          }
-          applicationState.overrides = {};
-          applySelectedPaletteAndRender();
-        }
-      });
-
-      domElements.tokenGrid.addEventListener("input", (inputEvent) => {
-        const pickerInput = inputEvent.target.closest(".token-color-input");
-        if (!pickerInput) {
-          return;
-        }
-        const tokenKey = pickerInput.getAttribute("data-token-picker-key");
-        const normalizedHex = normalizeHexColor(pickerInput.value);
-        if (tokenKey && normalizedHex) {
-          applicationState.overrides = {
-            ...applicationState.overrides,
-            [tokenKey]: normalizedHex,
-          };
-          applySelectedPaletteAndRender();
-        }
-      });
-
-      domElements.tokenGrid.addEventListener("click", (clickEvent) => {
-        const resetButton = clickEvent.target.closest(".token-reset-button");
-        if (resetButton) {
-          const resetKey = resetButton.getAttribute("data-token-reset-key");
-          if (resetKey && Object.prototype.hasOwnProperty.call(applicationState.overrides, resetKey)) {
-            const nextOverrides = { ...applicationState.overrides };
-            delete nextOverrides[resetKey];
-            applicationState.overrides = nextOverrides;
-            applySelectedPaletteAndRender();
-            showToast(`${resetKey} を自動生成値に戻しました`);
-          }
-          return;
-        }
-
-        const copyButton = clickEvent.target.closest(".token-copy-button");
-        if (copyButton) {
-          const tokenKey = copyButton.getAttribute("data-token-copy-key");
-          const tokenHex = copyButton.getAttribute("data-token-copy-hex");
-          if (tokenKey && tokenHex) {
-            copyTextToClipboard(tokenHex, `${tokenHex} (${tokenKey}) をコピーしました`);
-          }
-        }
-      });
-
-      domElements.resetAllOverridesButton.addEventListener("click", () => {
-        if (!hasTokenOverrides(applicationState.overrides)) {
-          return;
-        }
-        applicationState.overrides = {};
-        applySelectedPaletteAndRender();
-        showToast("微調整をすべてリセットしました");
-      });
-
-      domElements.copyCssButton.addEventListener("click", () => {
-        const cssText = formatCssVariables(applicationState.currentPalette);
-        copyTextToClipboard(cssText, "CSS変数をコピーしました");
-      });
-
-      domElements.copyAiButton.addEventListener("click", () => {
-        const aiText = formatAiPrompt(applicationState.currentPalette);
-        copyTextToClipboard(aiText, "AI指示用テキストをコピーしました");
-      });
-
-      domElements.copyJsonButton.addEventListener("click", () => {
-        const jsonText = formatPaletteJson(applicationState.currentPalette);
-        copyTextToClipboard(jsonText, "JSONデータをコピーしました");
-      });
-
-      domElements.previewTabButtons.forEach((tabButton) => {
-        tabButton.addEventListener("click", () => {
-          const selectedFormat = tabButton.getAttribute("data-format");
-          if (selectedFormat) {
-            applicationState.activeExportTab = selectedFormat;
-            renderExportPreview(applicationState.currentPalette);
-          }
-        });
-      });
-
-      domElements.saveHistoryButton.addEventListener("click", () => {
-        const baseFreshRecord = generatePalette(
-          applicationState.seedHex,
-          applicationState.mode,
-          applicationState.variant
-        );
-        const freshRecord = applyTokenOverrides(baseFreshRecord, applicationState.overrides);
-        applicationState.currentPalette = freshRecord;
-        const saveResult = appendPaletteToHistory(freshRecord);
-        applicationState.history = saveResult.history;
-        renderHistoryList();
-        renderExportPreview(applicationState.currentPalette);
-
-        if (saveResult.saved) {
-          showToast(`${freshRecord.name} を履歴に保存しました`);
-        } else if (saveResult.reason === "duplicate") {
-          showToast("直前の履歴と同じ配色のため保存をスキップしました");
-        } else {
-          showToast("履歴の保存に失敗しました（ストレージ容量を確認してください）");
-        }
-      });
-
-      domElements.sharePaletteImageButton.addEventListener("click", async () => {
-        const button = domElements.sharePaletteImageButton;
-        if (button.disabled) {
-          return;
-        }
-        button.disabled = true;
-        try {
-          const currentRecord = applicationState.currentPalette;
-          const displayLabel = getVariantDisplayLabel(currentRecord.variant);
-          const result = await exportPaletteCardImage(currentRecord, displayLabel);
-          if (result.status === "shared") {
-            showToast("パレット画像を共有しました");
-          } else if (result.status === "downloaded") {
-            showToast("パレット画像を保存しました");
-          } else if (result.status !== "cancelled") {
-            showToast("パレット画像の作成に失敗しました");
-          }
-        } catch (_exportError) {
-          showToast("パレット画像の作成に失敗しました");
-        } finally {
-          button.disabled = false;
-        }
-      });
-
-      domElements.historyList.addEventListener("click", (clickEvent) => {
-        const deleteButton = clickEvent.target.closest(".history-delete-button");
-        if (deleteButton) {
-          const deleteId = deleteButton.getAttribute("data-delete-id");
-          if (deleteId) {
-            applicationState.history = deletePaletteFromHistory(deleteId);
-            renderHistoryList();
-            showToast("履歴を削除しました");
-          }
-          return;
-        }
-
-        const restoreButton = clickEvent.target.closest(".history-restore-button");
-        if (restoreButton) {
-          const restoreId = restoreButton.getAttribute("data-restore-id");
-          const matchedRecord = applicationState.history.find((record) => record.id === restoreId);
-          if (matchedRecord) {
-            const restoredVariant = normalizePaletteVariant(matchedRecord.variant);
-            const restoredOverrides = sanitizeTokenOverrides(matchedRecord.overrides);
-            domElements.seedHexInput.value = matchedRecord.seedHex;
-            updatePaletteAndRender(
-              matchedRecord.seedHex,
-              matchedRecord.mode,
-              restoredVariant,
-              restoredOverrides
-            );
-            showToast(`${matchedRecord.name} を復元しました`);
-          }
-        }
+      bindAppEvents({
+        domElements,
+        state: applicationState,
+        photoExtractController,
+        actions: {
+          updatePaletteAndRender, applySelectedPaletteAndRender, renderExportPreview,
+          renderHistoryList, copyTextToClipboard, showToast,
+        },
+        core: {
+          normalizeHexColor, normalizePaletteMode, normalizePaletteVariant, isAdventureVariantKey,
+          hasTokenOverrides, sanitizeTokenOverrides, generatePalette, applyTokenOverrides,
+        },
+        adventure: { isSurpriseVariant },
+        storage: { formatCssVariables, formatAiPrompt, formatPaletteJson, appendPaletteToHistory, deletePaletteFromHistory },
+        variantView: { getVariantDisplayLabel },
+        cardExport: { exportPaletteCardImage },
       });
     }
 
