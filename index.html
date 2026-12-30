@@ -2,9 +2,9 @@
 <!--
   @file index.html
   @layer LAYER 4: UI & EVENTS
-  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: Classic (6) / Adventure (4) tabbed variant comparison UI with plain-Japanese labels/hints, in-card surprise reroll, 1-line adventure note, reorganized static live UI preview with WCAG AA warning and classic accent auto-adjust note, per-token color editing & reset controls, clipboard actions, and history UI bindings.
+  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: Classic (6) / Adventure (4) tabbed variant comparison UI with mini UI thumbnail cards, plain-Japanese labels/hints, in-card surprise reroll, 1-line adventure note, reorganized static live UI preview with WCAG AA warning and classic accent auto-adjust note, per-token color editing & reset controls, clipboard actions, and history UI bindings.
   @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, Classic/Adventure tab & variant selection, in-card surprise reroll, per-token color overrides/resets, and saved history records via palette-storage.js.
-  @outputs Live themed UI preview with classic accent auto-adjust note, Classic/Adventure comparison cards, 1-line adventure note, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
+  @outputs Live themed UI preview with classic accent auto-adjust note, Classic/Adventure mini UI thumbnail comparison cards, 1-line adventure note, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
   @dependencies ./styles.css (Layer 4 Styles), ./palette-oklch.js (Layer 2 OKLCH), ./palette-adventure.js (Layer 2 Adventure), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./manifest.json, ./icon.svg, ./sw.js.
 -->
 <html lang="ja">
@@ -468,21 +468,42 @@
           cardHint ? `配色バリエーション ${displayLabel}（${cardHint}）` : `配色バリエーション ${displayLabel}`
         );
 
-        const swatchBar = document.createElement("span");
-        swatchBar.className = "variant-swatch-bar";
-        swatchBar.setAttribute("aria-hidden", "true");
+        const miniPreview = document.createElement("span");
+        miniPreview.className = "variant-mini-preview";
+        miniPreview.setAttribute("aria-hidden", "true");
+        miniPreview.style.setProperty("--thumb-bg", variantRecord.tokens.bg);
+        miniPreview.style.setProperty("--thumb-surface", variantRecord.tokens.surface);
+        miniPreview.style.setProperty("--thumb-border", variantRecord.tokens.border);
+        miniPreview.style.setProperty("--thumb-text", variantRecord.tokens.text);
+        miniPreview.style.setProperty("--thumb-text-muted", variantRecord.tokens.textMuted);
+        miniPreview.style.setProperty("--thumb-accent", variantRecord.tokens.accent);
+        miniPreview.style.setProperty("--thumb-accent-text", variantRecord.tokens.accentText);
 
-        const miniSwatchColors = [
-          variantRecord.tokens.bg,
-          variantRecord.tokens.surface,
-          variantRecord.tokens.accent,
-          variantRecord.tokens.text,
-        ];
-        miniSwatchColors.forEach((chipHex) => {
-          const chipElement = document.createElement("span");
-          chipElement.style.backgroundColor = chipHex;
-          swatchBar.appendChild(chipElement);
-        });
+        const miniSurface = document.createElement("span");
+        miniSurface.className = "variant-mini-surface";
+
+        const miniLines = document.createElement("span");
+        miniLines.className = "variant-mini-lines";
+
+        const primaryLine = document.createElement("span");
+        primaryLine.className = "variant-mini-line is-primary";
+
+        const mutedLine = document.createElement("span");
+        mutedLine.className = "variant-mini-line is-muted";
+
+        miniLines.appendChild(primaryLine);
+        miniLines.appendChild(mutedLine);
+
+        const miniButton = document.createElement("span");
+        miniButton.className = "variant-mini-button";
+
+        const miniButtonInk = document.createElement("span");
+        miniButtonInk.className = "variant-mini-button-ink";
+        miniButton.appendChild(miniButtonInk);
+
+        miniSurface.appendChild(miniLines);
+        miniSurface.appendChild(miniButton);
+        miniPreview.appendChild(miniSurface);
 
         const labelElement = document.createElement("span");
         labelElement.className = "variant-label";
@@ -492,7 +513,7 @@
         keyElement.className = "variant-key";
         keyElement.textContent = cardHint;
 
-        variantButton.appendChild(swatchBar);
+        variantButton.appendChild(miniPreview);
         variantButton.appendChild(labelElement);
         variantButton.appendChild(keyElement);
 

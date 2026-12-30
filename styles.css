@@ -1,7 +1,7 @@
 /**
  * @file styles.css
  * @layer LAYER 4 (Styles)
- * @responsibility Visual styling, responsive 2-column/1-column layout, Classic (6) / Adventure (4) tabbed variant grid with in-card surprise reroll slot, 1-line adventure note banner, static live UI preview with classic accent auto-adjust note, 44px disclosure toggle sizing, per-token color editor controls, and toast presentation for PoppoPalette.
+ * @responsibility Visual styling, responsive 2-column/1-column layout, Classic (6) / Adventure (4) tabbed variant grid with mini UI thumbnail cards and in-card surprise reroll slot, 1-line adventure note banner, static live UI preview with classic accent auto-adjust note, 44px disclosure toggle sizing, per-token color editor controls, and toast presentation for PoppoPalette.
  * @inputs Dynamic CSS custom properties (--app-bg, --app-surface, --app-surface-hover, --app-border, --app-text, --app-text-muted, --app-accent, --app-accent-text, --app-shadow) set by index.html Layer 4.
  * @outputs Styled layout and component visuals for index.html with zero external stylesheets or web fonts.
  * @dependencies None (consumed by ./index.html via relative link ./styles.css).
@@ -1073,14 +1073,78 @@
       transform: scale(0.98);
     }
 
-    .variant-swatch-bar {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      height: 26px;
+    .variant-mini-preview {
+      display: flex;
+      align-items: stretch;
+      width: 100%;
+      height: 48px;
+      padding: 5px;
+      box-sizing: border-box;
+      background: var(--thumb-bg);
+      border: 1px solid var(--thumb-border);
       border-radius: 7px;
       overflow: hidden;
-      border: 1px solid rgba(148, 163, 184, 0.35);
+      pointer-events: none;
       margin-bottom: 8px;
+    }
+
+    .variant-mini-surface {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+      min-width: 0;
+      padding: 4px 6px;
+      box-sizing: border-box;
+      background: var(--thumb-surface);
+      border: 1px solid var(--thumb-border);
+      border-radius: 4px;
+    }
+
+    .variant-mini-lines {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .variant-mini-line.is-primary {
+      display: block;
+      width: 78%;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--thumb-text);
+    }
+
+    .variant-mini-line.is-muted {
+      display: block;
+      width: 52%;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--thumb-text-muted);
+    }
+
+    .variant-mini-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      min-width: 24px;
+      height: 15px;
+      padding: 0 5px;
+      border-radius: 3px;
+      background: var(--thumb-accent);
+    }
+
+    .variant-mini-button-ink {
+      display: block;
+      width: 12px;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--thumb-accent-text);
     }
 
     .variant-label {
