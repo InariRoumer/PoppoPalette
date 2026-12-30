@@ -2,10 +2,10 @@
 <!--
   @file index.html
   @layer LAYER 4: UI & EVENTS
-  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: 5-variant comparison UI, static live UI preview with WCAG AA warning, per-token color editing & reset controls, clipboard actions, and history UI bindings (styles in ./styles.css, Layer 3 in ./palette-storage.js).
-  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, 5-variant selection, per-token color overrides/resets, and saved history records via palette-storage.js.
-  @outputs Live themed UI preview, 5-variant comparison cards, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
-  @dependencies ./styles.css (Layer 4 Styles), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./manifest.json, ./icon.svg, ./sw.js.
+  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: 6-variant comparison UI, static live UI preview with WCAG AA warning, per-token color editing & reset controls, clipboard actions, and history UI bindings (styles in ./styles.css, Layer 3 in ./palette-storage.js).
+  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, 6-variant selection, per-token color overrides/resets, and saved history records via palette-storage.js.
+  @outputs Live themed UI preview, 6-variant comparison cards, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
+  @dependencies ./styles.css (Layer 4 Styles), ./palette-oklch.js (Layer 2 OKLCH), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./manifest.json, ./icon.svg, ./sw.js.
 -->
 <html lang="ja">
 <head>
@@ -125,7 +125,7 @@
             <h2 class="panel-title" id="variants-heading">配色バリエーション</h2>
             <span class="panel-meta" id="active-variant-label">標準 (standard)</span>
           </div>
-          <div class="variant-grid" id="variant-grid" role="group" aria-label="5テイストの配色バリエーション比較"></div>
+          <div class="variant-grid" id="variant-grid" role="group" aria-label="6テイストの配色バリエーション比較"></div>
         </section>
 
         <section class="panel" aria-labelledby="preview-heading">
@@ -187,6 +187,8 @@
 
   <div class="toast-banner" id="toast-banner" role="status" aria-live="polite"></div>
 
+  <!-- Layer 2 (OKLCH Pure Logic) -->
+  <script src="./palette-oklch.js"></script>
   <!-- Layer 1 (Config & Constants) & Layer 2 (Pure Logic) -->
   <script src="./palette-core.js"></script>
   <!-- Layer 3 (Formatters & Storage) -->

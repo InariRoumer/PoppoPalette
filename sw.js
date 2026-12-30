@@ -5,12 +5,13 @@
  * so the PWA works reliably on GitHub Pages subpaths and root deployments.
  */
 
-const CACHE_NAME = "poppopalette-v1.2.2";
+const CACHE_NAME = "poppopalette-v1.3.0";
 
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./palette-oklch.js",
   "./palette-core.js",
   "./palette-storage.js",
   "./manifest.json",

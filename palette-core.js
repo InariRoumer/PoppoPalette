@@ -1,10 +1,10 @@
 /**
  * @file palette-core.js
  * @layer LAYER 1: CONFIG & CONSTANTS, LAYER 2: PURE LOGIC
- * @responsibility Single-seed color conversion, 5-taste UI palette generation, immutable per-token override application, WCAG 2.1 contrast verification, and schema v1.0 record construction.
- * @inputs seedHex (#RRGGBB string), mode ("dark" | "light"), variant ("standard" | "vivid" | "muted" | "soft" | "mono"), optional overrides map, optional deterministic timestamp/randomSuffix.
- * @outputs PaletteTokens, PaletteRecord (with normalized overrides), ordered 5-item PaletteRecord[] from generatePaletteVariants, and WCAG contrast metrics.
- * @dependencies None (zero DOM, window, localStorage, or external runtime dependencies; portable 1:1 to TypeScript).
+ * @responsibility Single-seed color conversion, 6-taste UI palette generation (delegating "paper" to palette-oklch.js), immutable per-token override application, WCAG 2.1 contrast verification, and schema v1.0 record construction.
+ * @inputs seedHex (#RRGGBB string), mode ("dark" | "light"), variant ("standard" | "vivid" | "muted" | "soft" | "mono" | "paper"), optional overrides map, optional deterministic timestamp/randomSuffix.
+ * @outputs PaletteTokens, PaletteRecord (with normalized overrides), ordered 6-item PaletteRecord[] from generatePaletteVariants, and WCAG contrast metrics.
+ * @dependencies ./palette-oklch.js (Layer 2 OKLCH pure module for "paper" variant; zero DOM, window, localStorage, or external runtime dependencies).
  */
 
 // === [LAYER 1: CONFIG & CONSTANTS] ===
@@ -199,6 +199,14 @@ const PALETTE_VARIANTS = Object.freeze([
       }),
     }),
   }),
+  Object.freeze({
+    /** Quiet OKLCH paper-and-ink backdrop delegating token synthesis to palette-oklch.js. */
+    key: "paper",
+    label: "紙とインク",
+    title: "Paper",
+    description: "ボタンが際立つ静かな配色",
+    engine: "oklch",
+  }),
 ]);
 
 /**
@@ -345,7 +353,7 @@ const PALETTE_CONFIG = Object.freeze({
  */
 
 /**
- * @typedef {"standard" | "vivid" | "muted" | "soft" | "mono"} PaletteVariantKey
+ * @typedef {"standard" | "vivid" | "muted" | "soft" | "mono" | "paper"} PaletteVariantKey
  */
 
 /**
@@ -738,7 +746,23 @@ function ensureForegroundContrast(
 }
 
 /**
+ * Resolves the Layer 2 OKLCH pure module from Node CommonJS or browser globalThis.
+ *
+ * @returns {{ generatePaperTokens: Function }} Resolved PoppoPaletteOklch API.
+ */
+function resolveOklchModule() {
+  if (typeof require === "function" && typeof module !== "undefined" && module.exports) {
+    return require("./palette-oklch.js");
+  }
+  if (typeof globalThis !== "undefined" && globalThis.PoppoPaletteOklch) {
+    return globalThis.PoppoPaletteOklch;
+  }
+  throw new Error("PoppoPaletteOklch module is required for the 'paper' variant.");
+}
+
+/**
  * Generates the 8 UI color tokens from a seed color, theme mode, and taste variant.
+ * Delegates "paper" to palette-oklch.js; existing 5 variants retain exact HSL curves.
  *
  * @param {string} seedHex - Seed color in "#RRGGBB" format.
  * @param {PaletteMode} mode - Theme mode ("dark" or "light").
@@ -749,6 +773,17 @@ function generatePaletteTokens(seedHex, mode, variant = PALETTE_CONFIG.defaultVa
   const normalizedSeed = normalizeHexColor(seedHex) || PALETTE_CONFIG.defaultSeedHex;
   const normalizedMode = normalizePaletteMode(mode);
   const variantDefinition = getPaletteVariantDefinition(variant);
+
+  if (variantDefinition.key === "paper") {
+    const oklchModule = resolveOklchModule();
+    return oklchModule.generatePaperTokens(
+      normalizedSeed,
+      normalizedMode,
+      getContrastRatio,
+      getContrastText
+    );
+  }
+
   const variantProfile = variantDefinition[normalizedMode];
   const baseCurve = PALETTE_CONFIG.themeCurves[normalizedMode];
   const seedHsl = hexToHsl(normalizedSeed);
@@ -1008,13 +1043,13 @@ function generatePalette(seedHex, mode, variant = PALETTE_CONFIG.defaultVariant,
 }
 
 /**
- * Generates all 5 taste variants for a seed color and mode in the fixed order
- * defined by PALETTE_VARIANTS (standard, vivid, muted, soft, mono).
+ * Generates all 6 taste variants for a seed color and mode in the fixed order
+ * defined by PALETTE_VARIANTS (standard, vivid, muted, soft, mono, paper).
  *
  * @param {string} seedHex - Seed HEX color string.
  * @param {PaletteMode} mode - Theme mode ("dark" or "light").
  * @param {GeneratePaletteOptions} [options] - Optional overrides for deterministic tests.
- * @returns {PaletteRecord[]} Ordered array of 5 palette records.
+ * @returns {PaletteRecord[]} Ordered array of 6 palette records.
  */
 function generatePaletteVariants(seedHex, mode, options) {
   return PALETTE_VARIANTS.map((variantDefinition) =>
