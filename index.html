@@ -4,8 +4,8 @@
   @layer LAYER 4 (HTML Shell)
   @responsibility PoppoPalette PWA HTML markup shell and classic script wiring (delegates all Layer 4 DOM rendering and event handling to ./app-ui.js).
   @inputs User DOM controls and file inputs rendered by HTML markup and bound by ./app-ui.js.
-  @outputs Semantic PWA document structure and static script loading order (./styles.css, ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./app-ui.js).
-  @dependencies ./styles.css (Layer 4 Styles), ./palette-oklch.js (Layer 2 OKLCH), ./palette-adventure.js (Layer 2 Adventure), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./palette-image-extract.js (Layer 2 Image Extract), ./palette-card-export.js (Layer 4 Card Image Export & Share), ./app-ui.js (Layer 4 UI & Events), ./manifest.json, ./icon.svg, ./sw.js.
+  @outputs Semantic PWA document structure and static script loading order (./styles.css, ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./palette-share-target.js, ./app-ui.js).
+  @dependencies ./styles.css (Layer 4 Styles), ./palette-oklch.js (Layer 2 OKLCH), ./palette-adventure.js (Layer 2 Adventure), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./palette-image-extract.js (Layer 2 Image Extract), ./palette-card-export.js (Layer 4 Card Image Export & Share), ./palette-share-target.js (Layer 4 Web Share Target Receiver), ./app-ui.js (Layer 4 UI & Events), ./manifest.json, ./icon.svg, ./sw.js.
 -->
 <html lang="ja">
 <head>
@@ -260,6 +260,8 @@
   <script src="./palette-image-extract.js"></script>
   <!-- Layer 4 (Card Image Export & Share) -->
   <script src="./palette-card-export.js"></script>
+  <!-- Layer 4 (Web Share Target Receiver) -->
+  <script src="./palette-share-target.js"></script>
   <!-- Layer 4 (UI & Events) -->
   <script src="./app-ui.js"></script>
 </body>

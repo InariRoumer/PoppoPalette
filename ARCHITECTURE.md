@@ -1,4 +1,4 @@
-# PoppoPalette Architecture (v1.6 / Schema v1.0)
+# PoppoPalette Architecture (v1.7 / Schema v1.0)
 
 > **For AI Agents**: Read this 1-page blueprint first before modifying code or porting modules to **HatoSta (Tauri / TypeScript)**. PoppoPalette is a zero-dependency Vanilla HTML/CSS/JS PWA with strict unidirectional layering.
 
@@ -12,11 +12,12 @@
 - `palette-core.js` — **Layer 1 (Config & Constants)** + **Layer 2 (Pure Logic)**. 6 classic tastes (5 HSL + `"paper"`) plus adventure delegation (`"adv_*"`), immutable `applyTokenOverrides`, WCAG 2.1 helpers, and schema v1.0 record builders. Zero DOM/storage refs.
 - `palette-storage.js` — **Layer 3 (Formatters & Storage)**. DOM-free CSS/AI/JSON serializers and `localStorage` history adapter (`globalThis.PoppoPaletteStorage` / `module.exports`). Depends only on `./palette-core.js`.
 - `palette-card-export.js` — **Layer 4 (Card Image Export & Share)**. Local 1200×800 PNG specimen card generator (`buildPaletteCardModel`, `renderPaletteCardToCanvas`, `exportPaletteCardImage`) using Canvas 2D API and Web Share API with PNG download fallback (non-persistent; zero external fonts/libs).
-- `app-ui.js` — **Layer 4 (UI & Events)**. DOM rendering, event wiring, Classic (6) / Adventure (4) tabs, mini-thumbnail cards, in-card surprise reroll, 1-line adventure note, static live UI preview with AA warning & classic accent adjust note, per-token editor/reset, clipboard, PNG share/download trigger, history UI, and non-persistent local photo canvas extraction.
-- `index.html` — **Layer 4 (HTML Shell)**. PWA markup structure and classic script loader (`./styles.css`, `./palette-oklch.js`, `./palette-adventure.js`, `./palette-core.js`, `./palette-storage.js`, `./palette-image-extract.js`, `./palette-card-export.js`, `./app-ui.js`); zero inline `<script>`.
+- `palette-share-target.js` — **Layer 4 (Web Share Target Receiver)**. Parses `?shared=*` query (`parseShareQuery`, `buildCleanUrlWithoutShareParam`), consumes the shared image once from temporary Cache Storage (`poppopalette-share-temp`), immediately deletes it, and cleans the URL via `history.replaceState`.
+- `app-ui.js` — **Layer 4 (UI & Events)**. DOM rendering, event wiring, Classic (6) / Adventure (4) tabs, mini-thumbnail cards, in-card surprise reroll, 1-line adventure note, static live UI preview with AA warning & classic accent adjust note, per-token editor/reset, clipboard, PNG share/download trigger, history UI, and non-persistent local photo / Web Share Target extraction.
+- `index.html` — **Layer 4 (HTML Shell)**. PWA markup structure and classic script loader (`./styles.css`, `./palette-oklch.js`, `./palette-adventure.js`, `./palette-core.js`, `./palette-storage.js`, `./palette-image-extract.js`, `./palette-card-export.js`, `./palette-share-target.js`, `./app-ui.js`); zero inline `<script>`.
 - `styles.css` — **Layer 4 (Styles)**. Responsive 2-column/1-column layouts, photo extraction panel & 5-column candidate chips, Classic (3×2 / 2×3) and Adventure (2×2) mini-thumbnail grids, tab/note styling, and `--app-*` token consumption.
-- `manifest.json` — PWA Web App Manifest (`standalone`, relative `./` paths).
-- `sw.js` — Offline-first Service Worker (`CACHE_NAME = "poppopalette-v1.6.0"`). Pre-caches all local static assets (including `./palette-card-export.js`) and evicts stale caches on `activate`.
+- `manifest.json` — PWA Web App Manifest (`standalone`, relative `./` paths, `share_target` POST `./share-target` for image files).
+- `sw.js` — Offline-first Service Worker (`CACHE_NAME = "poppopalette-v1.7.0"`). Pre-caches static assets, intercepts POST `./share-target` into temporary cache `poppopalette-share-temp` with 303 redirect to `./?shared=1|invalid`, protects `SHARE_CACHE_NAME` on `activate`, and falls back `?shared=*` navigations to `./index.html`.
 - `icon.svg` — Scalable vector icon (`any` / `maskable`).
 - `ARCHITECTURE.md` — This design map.
 
@@ -24,21 +25,23 @@
 
 ## 2. Four-Layer Architecture & Dependency Rules
 
-Dependencies flow strictly **downward only** (`app-ui.js [L4] → palette-storage.js [L3] → palette-core.js [L1/L2] → palette-adventure.js [L2] → palette-oklch.js [L2]`, `app-ui.js [L4] → palette-image-extract.js [L2]`, and `app-ui.js [L4] → palette-card-export.js [L4]`):
+Dependencies flow strictly **downward only** (`app-ui.js [L4] → palette-storage.js [L3] → palette-core.js [L1/L2] → palette-adventure.js [L2] → palette-oklch.js [L2]`, `app-ui.js [L4] → palette-image-extract.js [L2]`, `app-ui.js [L4] → palette-card-export.js / palette-share-target.js [L4]`):
 
 1. **`LAYER 1: CONFIG & CONSTANTS`** (`palette-core.js`) — `PALETTE_VARIANTS` (6 classic tastes) and `PALETTE_CONFIG` (schema v1.0 constants, WCAG thresholds, curves, 8 token definitions, quick presets).
 2. **`LAYER 2: PURE LOGIC`** (`palette-core.js` → `palette-adventure.js` → `palette-oklch.js`; standalone `palette-image-extract.js`) — 0 references to `document`, `window`, or `localStorage`. `palette-core.js` delegates `"paper"` to `palette-oklch.js` and `"adv_*"` to `palette-adventure.js`.
 3. **`LAYER 3: FORMATTERS & STORAGE`** (`palette-storage.js`) — 0 references to `document`. Serializes CSS/AI/JSON, deduplicates consecutive saves by 4-tuple `(seedHex, mode, variant, canonical overrides)`, and falls back legacy/unknown `variant` or missing `overrides` to `"standard"` / `{}`.
-4. **`LAYER 4: UI & EVENTS`** (`index.html` + `app-ui.js` + `palette-card-export.js` + `styles.css`) — `index.html` defines markup and script order; `app-ui.js` manages `applicationState`, non-persistent local photo canvas extraction, tabs/preview/overrides/clipboard/history; `palette-card-export.js` renders non-persistent 1200×800 PNG cards and shares/downloads them locally.
+4. **`LAYER 4: UI & EVENTS`** (`index.html` + `app-ui.js` + `palette-card-export.js` + `palette-share-target.js` + `styles.css`) — `index.html` defines markup and script order; `palette-share-target.js` receives one-shot shared images and deletes temporary cache; `app-ui.js` manages state/extraction/UI; `palette-card-export.js` renders & shares local 1200×800 PNG cards.
 
 ---
 
 ## 3. Data Flow
 
 ```text
-Local Photo/Camera (non-persistent Canvas RGBA) -> [L2: palette-image-extract.js] -> picked seedHex
-                                                                                         │
-User Input (Seed / Dark-Light / Tab / Variant Card / Reroll / Per-Token Picker / Reset) ─┴─► [L4: app-ui.js]
+Web Share Target POST -> [sw.js: temp cache] -> 303 ./?shared=1 -> [L4: palette-share-target.js: read & delete]
+                                                                                     │
+Local Photo/Camera / Shared Image (non-persistent Canvas RGBA) -> [L2: palette-image-extract.js] -> picked seedHex
+                                                                                                         │
+User Input (Seed / Dark-Light / Tab / Variant Card / Reroll / Per-Token Picker / Reset) ─────────────────┴─► [L4: app-ui.js]
   │
   ▼ [Layer 4: app-ui.js]
 normalizeHexColor + normalizePaletteMode + normalizePaletteVariant (classic 6 or adv_*)

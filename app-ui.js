@@ -1,10 +1,10 @@
 /**
  * @file app-ui.js
  * @layer LAYER 4 (UI & EVENTS)
- * @responsibility DOM描画・イベント配線・タブ/履歴/個別微調整/ローカル写真色抽出/パレット画像共有のUI制御
- * @inputs ユーザー操作（DOMイベント）、画像File、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport
+ * @responsibility DOM描画・イベント配線・タブ/履歴/個別微調整/ローカル写真色抽出/パレット画像共有/Web Share Target受信のUI制御
+ * @inputs ユーザー操作（DOMイベント）、画像File、共有画像Blob、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport / PoppoPaletteShareTarget
  * @outputs DOM更新、CSSカスタムプロパティ反映、クリップボードコピー、PNG共有・保存呼び出し、localStorage永続化呼び出し
- * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js
+ * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./palette-share-target.js
  */
 // === [LAYER 4: UI & EVENTS] ===
 
@@ -33,6 +33,10 @@
     const {
       exportPaletteCardImage,
     } = globalThis.PoppoPaletteCardExport;
+
+    const {
+      consumeSharedImage,
+    } = globalThis.PoppoPaletteShareTarget;
 
     const applicationState = {
       seedHex: PALETTE_CONFIG.defaultSeedHex,
@@ -745,13 +749,13 @@
       domElements.photoExtractPanel.hidden = true;
     }
 
-    function handlePhotoFileSelected(inputElement) {
-      const selectedFile = inputElement.files && inputElement.files[0];
-      inputElement.value = "";
+    function loadPhotoFromFile(selectedFile, options) {
       if (!selectedFile) {
         return;
       }
 
+      const onSuccess = options && typeof options.onSuccess === "function" ? options.onSuccess : null;
+      const onError = options && typeof options.onError === "function" ? options.onError : null;
       const objectUrl = URL.createObjectURL(selectedFile);
       const imageElement = new Image();
 
@@ -764,6 +768,7 @@
         );
         if (scaled.width <= 0 || scaled.height <= 0) {
           showPhotoLoadError();
+          if (onError) onError();
           return;
         }
 
@@ -774,6 +779,7 @@
           canvas.getContext("2d", { willReadFrequently: true }) || canvas.getContext("2d");
         if (!context) {
           showPhotoLoadError();
+          if (onError) onError();
           return;
         }
 
@@ -784,6 +790,7 @@
           imageData = context.getImageData(0, 0, scaled.width, scaled.height);
         } catch (_canvasError) {
           showPhotoLoadError();
+          if (onError) onError();
           return;
         }
 
@@ -816,14 +823,25 @@
           domElements.photoExtractStatus.textContent =
             "色を抽出できませんでした。写真をタップするか別の画像を試してください";
         }
+        if (onSuccess) onSuccess(candidates);
       };
 
       imageElement.onerror = () => {
         URL.revokeObjectURL(objectUrl);
         showPhotoLoadError();
+        if (onError) onError();
       };
 
       imageElement.src = objectUrl;
+    }
+
+    function handlePhotoFileSelected(inputElement) {
+      const selectedFile = inputElement.files && inputElement.files[0];
+      inputElement.value = "";
+      if (!selectedFile) {
+        return;
+      }
+      loadPhotoFromFile(selectedFile);
     }
 
     function handlePhotoCanvasClick(clickEvent) {
@@ -1160,6 +1178,22 @@
       }
     }
 
+    async function handleIncomingSharedImage() {
+      try {
+        const result = await consumeSharedImage();
+        if (result.status === "received" && result.file) {
+          loadPhotoFromFile(result.file, {
+            onSuccess: () => showToast("共有された画像から色を抽出しました"),
+            onError: () => showToast("共有された画像を読み込めませんでした"),
+          });
+        } else if (result.status === "invalid" || result.status === "error") {
+          showToast("共有された画像を読み込めませんでした");
+        }
+      } catch (_shareReceiveError) {
+        showToast("共有された画像を読み込めませんでした");
+      }
+    }
+
     function initializeApplication() {
       domElements.schemaBadge.textContent = `schema v${PALETTE_CONFIG.schemaVersion}`;
       renderQuickPresets();
@@ -1173,6 +1207,7 @@
       );
       bindEvents();
       registerServiceWorker();
+      handleIncomingSharedImage();
     }
 
     initializeApplication();
