@@ -1,10 +1,10 @@
 /**
  * @file app-ui.js
  * @layer LAYER 4 (UI & EVENTS)
- * @responsibility DOM描画・イベント配線・タブ/履歴/個別微調整/ローカル写真色抽出/パレット画像共有/Web Share Target受信のUI制御
- * @inputs ユーザー操作（DOMイベント）、画像File、共有画像Blob、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport / PoppoPaletteShareTarget
+ * @responsibility DOM描画・イベント配線・タブ/履歴/個別微調整/パレット画像共有/Web Share Target受信のUI制御（写真抽出UIは app-photo-ui.js へ委譲）
+ * @inputs ユーザー操作（DOMイベント）、共有画像Blob、PoppoPaletteCore / PoppoPaletteAdventure / PoppoPaletteStorage / PoppoPaletteImageExtract / PoppoPaletteCardExport / PoppoPaletteShareTarget / PoppoPalettePhotoUi
  * @outputs DOM更新、CSSカスタムプロパティ反映、クリップボードコピー、PNG共有・保存呼び出し、localStorage永続化呼び出し
- * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./palette-share-target.js
+ * @dependencies ./palette-oklch.js, ./palette-adventure.js, ./palette-core.js, ./palette-storage.js, ./palette-image-extract.js, ./palette-card-export.js, ./palette-share-target.js, ./app-photo-ui.js
  */
 // === [LAYER 4: UI & EVENTS] ===
 
@@ -25,18 +25,16 @@
     } = globalThis.PoppoPaletteAdventure;
 
     const {
-      computeScaledDimensions,
-      extractDominantHexColors,
-      sampleAverageHex,
-    } = globalThis.PoppoPaletteImageExtract;
-
-    const {
       exportPaletteCardImage,
     } = globalThis.PoppoPaletteCardExport;
 
     const {
       consumeSharedImage,
     } = globalThis.PoppoPaletteShareTarget;
+
+    const {
+      createPhotoExtractController,
+    } = globalThis.PoppoPalettePhotoUi;
 
     const applicationState = {
       seedHex: PALETTE_CONFIG.defaultSeedHex,
@@ -61,14 +59,6 @@
       ),
       history: [],
       toastTimerId: null,
-    };
-
-    const photoExtractState = {
-      rgba: null,
-      width: 0,
-      height: 0,
-      candidates: [],
-      selectedCandidateHex: "",
     };
 
     const domElements = {
@@ -692,205 +682,27 @@
       applySelectedPaletteAndRender();
     }
 
-    function renderPhotoCandidates(candidates, selectedHex) {
-      const fragment = document.createDocumentFragment();
-      candidates.forEach((candidateHex) => {
-        const chipButton = document.createElement("button");
-        chipButton.type = "button";
-        chipButton.className = "photo-candidate-chip";
-        chipButton.setAttribute("data-photo-hex", candidateHex);
-        chipButton.setAttribute("aria-pressed", String(candidateHex === selectedHex));
-        chipButton.setAttribute("aria-label", `写真から抽出した候補色 ${candidateHex} を基準色に適用`);
-
-        const swatchElement = document.createElement("span");
-        swatchElement.className = "photo-candidate-swatch";
-        swatchElement.style.backgroundColor = candidateHex;
-        swatchElement.setAttribute("aria-hidden", "true");
-
-        const hexElement = document.createElement("span");
-        hexElement.className = "photo-candidate-hex";
-        hexElement.textContent = candidateHex;
-
-        chipButton.appendChild(swatchElement);
-        chipButton.appendChild(hexElement);
-        fragment.appendChild(chipButton);
-      });
-      domElements.photoCandidatesGrid.replaceChildren(fragment);
-    }
-
-    function showPhotoLoadError() {
-      photoExtractState.rgba = null;
-      photoExtractState.width = 0;
-      photoExtractState.height = 0;
-      photoExtractState.candidates = [];
-      photoExtractState.selectedCandidateHex = "";
-      domElements.photoExtractCanvas.width = 0;
-      domElements.photoExtractCanvas.height = 0;
-      domElements.photoCanvasStage.hidden = true;
-      domElements.photoTapMarker.hidden = true;
-      domElements.photoCandidatesGrid.replaceChildren();
-      domElements.photoExtractStatus.textContent =
-        "この画像は読み込めませんでした。JPEGかPNGで試してください";
-      domElements.photoExtractPanel.hidden = false;
-    }
-
-    function closePhotoExtractPanel() {
-      photoExtractState.rgba = null;
-      photoExtractState.width = 0;
-      photoExtractState.height = 0;
-      photoExtractState.candidates = [];
-      photoExtractState.selectedCandidateHex = "";
-      domElements.photoExtractCanvas.width = 0;
-      domElements.photoExtractCanvas.height = 0;
-      domElements.photoTapMarker.hidden = true;
-      domElements.photoCanvasStage.hidden = false;
-      domElements.photoExtractStatus.textContent = "";
-      domElements.photoCandidatesGrid.replaceChildren();
-      domElements.photoExtractPanel.hidden = true;
-    }
-
-    function loadPhotoFromFile(selectedFile, options) {
-      if (!selectedFile) {
-        return;
-      }
-
-      const onSuccess = options && typeof options.onSuccess === "function" ? options.onSuccess : null;
-      const onError = options && typeof options.onError === "function" ? options.onError : null;
-      const objectUrl = URL.createObjectURL(selectedFile);
-      const imageElement = new Image();
-
-      imageElement.onload = () => {
-        URL.revokeObjectURL(objectUrl);
-        const scaled = computeScaledDimensions(
-          imageElement.naturalWidth,
-          imageElement.naturalHeight,
-          560
-        );
-        if (scaled.width <= 0 || scaled.height <= 0) {
-          showPhotoLoadError();
-          if (onError) onError();
-          return;
+    const photoExtractController = createPhotoExtractController({
+      elements: {
+        photoCameraInput: domElements.photoCameraInput,
+        photoLibraryInput: domElements.photoLibraryInput,
+        photoExtractPanel: domElements.photoExtractPanel,
+        photoExtractStatus: domElements.photoExtractStatus,
+        photoExtractCloseButton: domElements.photoExtractCloseButton,
+        photoCanvasStage: domElements.photoCanvasStage,
+        photoExtractCanvas: domElements.photoExtractCanvas,
+        photoTapMarker: domElements.photoTapMarker,
+        photoCandidatesGrid: domElements.photoCandidatesGrid,
+      },
+      imageExtract: globalThis.PoppoPaletteImageExtract,
+      onSelectSeedHex: (selectedHex) => {
+        const normalizedHex = normalizeHexColor(selectedHex);
+        if (normalizedHex) {
+          domElements.seedHexInput.value = normalizedHex;
+          updatePaletteAndRender(normalizedHex, applicationState.mode, applicationState.variant, {});
         }
-
-        const canvas = domElements.photoExtractCanvas;
-        canvas.width = scaled.width;
-        canvas.height = scaled.height;
-        const context =
-          canvas.getContext("2d", { willReadFrequently: true }) || canvas.getContext("2d");
-        if (!context) {
-          showPhotoLoadError();
-          if (onError) onError();
-          return;
-        }
-
-        let imageData;
-        try {
-          context.clearRect(0, 0, scaled.width, scaled.height);
-          context.drawImage(imageElement, 0, 0, scaled.width, scaled.height);
-          imageData = context.getImageData(0, 0, scaled.width, scaled.height);
-        } catch (_canvasError) {
-          showPhotoLoadError();
-          if (onError) onError();
-          return;
-        }
-
-        const candidates = extractDominantHexColors(
-          imageData.data,
-          scaled.width,
-          scaled.height,
-          { maxColors: 5 }
-        );
-
-        photoExtractState.rgba = imageData.data;
-        photoExtractState.width = scaled.width;
-        photoExtractState.height = scaled.height;
-        photoExtractState.candidates = candidates;
-
-        domElements.photoExtractPanel.hidden = false;
-        domElements.photoCanvasStage.hidden = false;
-        domElements.photoTapMarker.hidden = true;
-
-        if (candidates.length > 0) {
-          const initialHex = candidates[0];
-          photoExtractState.selectedCandidateHex = initialHex;
-          renderPhotoCandidates(candidates, initialHex);
-          domElements.photoExtractStatus.textContent = `候補を${candidates.length}色出しました。写真をタップしても拾えます`;
-          domElements.seedHexInput.value = initialHex;
-          updatePaletteAndRender(initialHex, applicationState.mode, applicationState.variant, {});
-        } else {
-          photoExtractState.selectedCandidateHex = "";
-          renderPhotoCandidates([], "");
-          domElements.photoExtractStatus.textContent =
-            "色を抽出できませんでした。写真をタップするか別の画像を試してください";
-        }
-        if (onSuccess) onSuccess(candidates);
-      };
-
-      imageElement.onerror = () => {
-        URL.revokeObjectURL(objectUrl);
-        showPhotoLoadError();
-        if (onError) onError();
-      };
-
-      imageElement.src = objectUrl;
-    }
-
-    function handlePhotoFileSelected(inputElement) {
-      const selectedFile = inputElement.files && inputElement.files[0];
-      inputElement.value = "";
-      if (!selectedFile) {
-        return;
-      }
-      loadPhotoFromFile(selectedFile);
-    }
-
-    function handlePhotoCanvasClick(clickEvent) {
-      if (
-        !photoExtractState.rgba ||
-        photoExtractState.width <= 0 ||
-        photoExtractState.height <= 0
-      ) {
-        return;
-      }
-
-      const canvasRect = domElements.photoExtractCanvas.getBoundingClientRect();
-      if (canvasRect.width <= 0 || canvasRect.height <= 0) {
-        return;
-      }
-
-      const relativeX = (clickEvent.clientX - canvasRect.left) / canvasRect.width;
-      const relativeY = (clickEvent.clientY - canvasRect.top) / canvasRect.height;
-      const canvasX = Math.max(
-        0,
-        Math.min(photoExtractState.width - 1, Math.floor(relativeX * photoExtractState.width))
-      );
-      const canvasY = Math.max(
-        0,
-        Math.min(photoExtractState.height - 1, Math.floor(relativeY * photoExtractState.height))
-      );
-
-      const sampledHex = sampleAverageHex(
-        photoExtractState.rgba,
-        photoExtractState.width,
-        photoExtractState.height,
-        canvasX,
-        canvasY,
-        3
-      );
-      if (!sampledHex) {
-        return;
-      }
-
-      photoExtractState.selectedCandidateHex = "";
-      renderPhotoCandidates(photoExtractState.candidates, "");
-      domElements.photoTapMarker.style.left = `${((canvasX + 0.5) / photoExtractState.width) * 100}%`;
-      domElements.photoTapMarker.style.top = `${((canvasY + 0.5) / photoExtractState.height) * 100}%`;
-      domElements.photoTapMarker.style.backgroundColor = sampledHex;
-      domElements.photoTapMarker.hidden = false;
-      domElements.photoExtractStatus.textContent = `写真から ${sampledHex} を拾いました。別の場所もタップできます`;
-      domElements.seedHexInput.value = sampledHex;
-      updatePaletteAndRender(sampledHex, applicationState.mode, applicationState.variant, {});
-    }
+      },
+    });
 
     function bindEvents() {
       domElements.seedColorPicker.addEventListener("input", (inputEvent) => {
@@ -937,35 +749,7 @@
         }
       });
 
-      [domElements.photoCameraInput, domElements.photoLibraryInput].forEach((fileInput) => {
-        fileInput.addEventListener("change", () => {
-          handlePhotoFileSelected(fileInput);
-        });
-      });
-
-      domElements.photoExtractCloseButton.addEventListener("click", () => {
-        closePhotoExtractPanel();
-      });
-
-      domElements.photoExtractCanvas.addEventListener("click", (clickEvent) => {
-        handlePhotoCanvasClick(clickEvent);
-      });
-
-      domElements.photoCandidatesGrid.addEventListener("click", (clickEvent) => {
-        const candidateChip = clickEvent.target.closest(".photo-candidate-chip");
-        if (!candidateChip) {
-          return;
-        }
-        const candidateHex = normalizeHexColor(candidateChip.getAttribute("data-photo-hex") || "");
-        if (!candidateHex) {
-          return;
-        }
-        photoExtractState.selectedCandidateHex = candidateHex;
-        domElements.photoTapMarker.hidden = true;
-        renderPhotoCandidates(photoExtractState.candidates, candidateHex);
-        domElements.seedHexInput.value = candidateHex;
-        updatePaletteAndRender(candidateHex, applicationState.mode, applicationState.variant, {});
-      });
+      photoExtractController.bindEvents();
 
       [domElements.modeDarkButton, domElements.modeLightButton].forEach((modeButton) => {
         modeButton.addEventListener("click", () => {
@@ -1182,7 +966,7 @@
       try {
         const result = await consumeSharedImage();
         if (result.status === "received" && result.file) {
-          loadPhotoFromFile(result.file, {
+          photoExtractController.loadPhotoFromFile(result.file, {
             onSuccess: () => showToast("共有された画像から色を抽出しました"),
             onError: () => showToast("共有された画像を読み込めませんでした"),
           });

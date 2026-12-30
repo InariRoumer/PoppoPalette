@@ -6,7 +6,7 @@
  * so the PWA works reliably on GitHub Pages subpaths and root deployments.
  */
 
-const CACHE_NAME = "poppopalette-v1.7.0";
+const CACHE_NAME = "poppopalette-v1.7.1";
 const SHARE_CACHE_NAME = "poppopalette-share-temp";
 const SHARED_IMAGE_CACHE_PATH = "./__shared-image__";
 const SHARE_TARGET_SUFFIX = "/share-target";
@@ -23,6 +23,7 @@ const PRECACHE_ASSETS = [
   "./palette-image-extract.js",
   "./palette-card-export.js",
   "./palette-share-target.js",
+  "./app-photo-ui.js",
   "./app-ui.js",
   "./manifest.json",
   "./icon.svg",
