@@ -2,9 +2,9 @@
 <!--
   @file index.html
   @layer LAYER 4: UI & EVENTS
-  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: Classic (6) / Adventure (4) tabbed variant comparison UI with plain-Japanese labels and hints, surprise reroll, 1-line adventure note, static live UI preview with WCAG AA warning, per-token color editing & reset controls, clipboard actions, and history UI bindings.
-  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, Classic/Adventure tab & variant selection, surprise reroll, per-token color overrides/resets, and saved history records via palette-storage.js.
-  @outputs Live themed UI preview, Classic/Adventure comparison cards, 1-line adventure note, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
+  @responsibility PoppoPalette PWA HTML shell and Layer 4 UI/event controller: Classic (6) / Adventure (4) tabbed variant comparison UI with plain-Japanese labels/hints, in-card surprise reroll, 1-line adventure note, reorganized static live UI preview with WCAG AA warning and classic accent auto-adjust note, per-token color editing & reset controls, clipboard actions, and history UI bindings.
+  @inputs User color picker, #RRGGBB text input, quick presets, Dark/Light mode toggle, Classic/Adventure tab & variant selection, in-card surprise reroll, per-token color overrides/resets, and saved history records via palette-storage.js.
+  @outputs Live themed UI preview with classic accent auto-adjust note, Classic/Adventure comparison cards, 1-line adventure note, 8 editable/copyable token cards, clipboard copy actions, and history panel updates.
   @dependencies ./styles.css (Layer 4 Styles), ./palette-oklch.js (Layer 2 OKLCH), ./palette-adventure.js (Layer 2 Adventure), ./palette-core.js (Layer 1 & Layer 2), ./palette-storage.js (Layer 3), ./manifest.json, ./icon.svg, ./sw.js.
 -->
 <html lang="ja">
@@ -137,9 +137,6 @@
           </div>
           <div class="adventure-toolbar" id="adventure-toolbar" hidden>
             <span class="adventure-toolbar-hint">いつもと違う組み合わせを提案</span>
-            <button type="button" id="reroll-surprise-button" class="reroll-surprise-button">
-              別のおまかせを引く
-            </button>
           </div>
           <div class="variant-grid" id="variant-grid" role="group" aria-label="配色バリエーション比較"></div>
           <p class="adventure-note-banner" id="adventure-note-banner" hidden></p>
@@ -151,6 +148,9 @@
             <span class="panel-meta" id="preview-mode-label">dark / 標準 / #2563EB</span>
           </div>
           <p class="preview-static-note">※配色確認用の静的プレビュー</p>
+          <p class="preview-accent-adjust-note" id="preview-accent-adjust-note" hidden>
+            ※見やすさのため、ボタン色を選んだ色から少し調整しています
+          </p>
 
           <div class="preview-stage" id="live-preview-stage">
             <div class="preview-window-bar">
@@ -164,23 +164,21 @@
             <div class="preview-card">
               <h3 class="preview-card-heading">UIトークンの適用イメージ</h3>
               <p class="preview-card-body">
-                背景・カード面・ホバー面・境界線・メイン文字・補助文字・アクセントボタンのバランスをリアルタイムで確認できます。
+                主要パーツの配色バランスを確認できます。
               </p>
-
-              <div class="preview-row-list">
-                <div class="preview-row-item">
-                  <span class="preview-row-title">通常リスト項目（ホバーで確認）</span>
-                  <span class="preview-row-note">surface → surfaceHover</span>
-                </div>
-                <div class="preview-row-item is-hover-sample">
-                  <span class="preview-row-title">ホバー / 選択状態のサンプル</span>
-                  <span class="preview-row-note">surfaceHover</span>
-                </div>
-              </div>
 
               <div class="preview-action-bar">
                 <span class="preview-cta-button" id="preview-cta-sample" aria-hidden="true">主要ボタン例</span>
                 <span class="preview-secondary-button" id="preview-secondary-sample" aria-hidden="true">サブボタン例</span>
+              </div>
+
+              <div class="preview-row-list">
+                <div class="preview-row-item">
+                  <span class="preview-row-title">通常リスト項目</span>
+                </div>
+                <div class="preview-row-item is-hover-sample">
+                  <span class="preview-row-title">ホバー・選択状態の例</span>
+                </div>
               </div>
             </div>
           </div>
@@ -280,10 +278,10 @@
       tabClassicButton: document.getElementById("tab-classic-button"),
       tabAdventureButton: document.getElementById("tab-adventure-button"),
       adventureToolbar: document.getElementById("adventure-toolbar"),
-      rerollSurpriseButton: document.getElementById("reroll-surprise-button"),
       variantGrid: document.getElementById("variant-grid"),
       adventureNoteBanner: document.getElementById("adventure-note-banner"),
       previewModeLabel: document.getElementById("preview-mode-label"),
+      previewAccentAdjustNote: document.getElementById("preview-accent-adjust-note"),
       accentContrastBadge: document.getElementById("accent-contrast-badge"),
       resetAllOverridesButton: document.getElementById("reset-all-overrides-button"),
       tokenGrid: document.getElementById("token-grid"),
@@ -400,6 +398,41 @@
       return definition && typeof definition.label === "string" ? definition.label : "";
     }
 
+    function shouldShowAccentAdjustNote(activeVariantTab, effectiveRecord) {
+      if (activeVariantTab !== "classic" || !effectiveRecord || !effectiveRecord.tokens) {
+        return false;
+      }
+      const activeOverrides = sanitizeTokenOverrides(effectiveRecord.overrides);
+      if (Object.prototype.hasOwnProperty.call(activeOverrides, "accent")) {
+        return false;
+      }
+      const accentHex =
+        typeof effectiveRecord.tokens.accent === "string"
+          ? effectiveRecord.tokens.accent.toUpperCase()
+          : "";
+      const seedHex =
+        typeof effectiveRecord.seedHex === "string"
+          ? effectiveRecord.seedHex.toUpperCase()
+          : "";
+      return accentHex.length > 0 && seedHex.length > 0 && accentHex !== seedHex;
+    }
+
+    function rerollSurprisePalette() {
+      const nextSurpriseKey = pickRandomSurpriseVariant(applicationState.surpriseVariant);
+      applicationState.surpriseVariant = nextSurpriseKey;
+      applicationState.lastAdventureVariant = nextSurpriseKey;
+      applicationState.activeVariantTab = "adventure";
+      applicationState.variant = nextSurpriseKey;
+      applicationState.overrides = {};
+      applicationState.adventureVariants = generateAdventurePaletteVariants(
+        applicationState.seedHex,
+        applicationState.mode,
+        nextSurpriseKey
+      );
+      applySelectedPaletteAndRender();
+      showToast("別のおまかせ配色を引きました");
+    }
+
     function renderVariantGrid(activeRecords, selectedVariantKey, activeTab) {
       const isAdventureTab = activeTab === "adventure";
       domElements.activeVariantLabel.textContent = getVariantDisplayLabel(selectedVariantKey);
@@ -421,10 +454,13 @@
         const displayLabel = getVariantDisplayLabel(variantRecord.variant);
         const cardHint = getVariantCardHint(variantRecord.variant);
         const isSelected = variantRecord.variant === selectedVariantKey;
+        const isSurpriseCard = isSurpriseVariant(variantRecord.variant);
 
         const variantButton = document.createElement("button");
         variantButton.type = "button";
-        variantButton.className = "variant-card";
+        variantButton.className = isSurpriseCard
+          ? "variant-card variant-card-surprise-select"
+          : "variant-card";
         variantButton.setAttribute("data-variant", variantDefinition.key);
         variantButton.setAttribute("aria-pressed", String(isSelected));
         variantButton.setAttribute(
@@ -459,13 +495,36 @@
         variantButton.appendChild(swatchBar);
         variantButton.appendChild(labelElement);
         variantButton.appendChild(keyElement);
-        fragment.appendChild(variantButton);
+
+        if (isSurpriseCard) {
+          const surpriseSlot = document.createElement("div");
+          surpriseSlot.className = isSelected
+            ? "variant-card-slot is-surprise-slot is-selected"
+            : "variant-card-slot is-surprise-slot";
+
+          const rerollButton = document.createElement("button");
+          rerollButton.type = "button";
+          rerollButton.className = "variant-reroll-button";
+          rerollButton.setAttribute("data-action", "reroll-surprise");
+          rerollButton.setAttribute("aria-label", "別のおまかせ配色を引き直す");
+          rerollButton.textContent = "↻ 引き直す";
+          rerollButton.addEventListener("click", (clickEvent) => {
+            clickEvent.stopPropagation();
+            rerollSurprisePalette();
+          });
+
+          surpriseSlot.appendChild(variantButton);
+          surpriseSlot.appendChild(rerollButton);
+          fragment.appendChild(surpriseSlot);
+        } else {
+          fragment.appendChild(variantButton);
+        }
       });
 
       domElements.variantGrid.replaceChildren(fragment);
     }
 
-    function renderLivePreview(paletteRecord) {
+    function renderLivePreview(paletteRecord, activeVariantTab = applicationState.activeVariantTab) {
       const accentContrastRatio = getContrastRatio(
         paletteRecord.tokens.accentText,
         paletteRecord.tokens.accent
@@ -479,6 +538,10 @@
         accentContrastRatio >= 7 ? "AAA" : accentContrastRatio >= 4.5 ? "AA" : "AA未満";
 
       domElements.previewModeLabel.textContent = `${paletteRecord.mode} / ${getVariantDisplayLabel(paletteRecord.variant)} / ${paletteRecord.seedHex}`;
+      domElements.previewAccentAdjustNote.hidden = !shouldShowAccentAdjustNote(
+        activeVariantTab,
+        paletteRecord
+      );
       domElements.accentContrastBadge.textContent = `Contrast ${accentContrastRatio.toFixed(1)}:1 (${wcagGrade})`;
       domElements.accentContrastBadge.classList.toggle("is-contrast-warning", isBelowAa);
       domElements.accentContrastBadge.setAttribute(
@@ -749,7 +812,7 @@
       applyThemeVariables(effectiveRecord);
       renderControlsState(effectiveRecord);
       renderVariantGrid(activeList, applicationState.variant, applicationState.activeVariantTab);
-      renderLivePreview(effectiveRecord);
+      renderLivePreview(effectiveRecord, applicationState.activeVariantTab);
       renderTokenGrid(effectiveRecord);
       renderExportPreview(effectiveRecord);
     }
@@ -852,23 +915,10 @@
         });
       });
 
-      domElements.rerollSurpriseButton.addEventListener("click", () => {
-        const nextSurpriseKey = pickRandomSurpriseVariant(applicationState.surpriseVariant);
-        applicationState.surpriseVariant = nextSurpriseKey;
-        applicationState.lastAdventureVariant = nextSurpriseKey;
-        applicationState.activeVariantTab = "adventure";
-        applicationState.variant = nextSurpriseKey;
-        applicationState.overrides = {};
-        applicationState.adventureVariants = generateAdventurePaletteVariants(
-          applicationState.seedHex,
-          applicationState.mode,
-          nextSurpriseKey
-        );
-        applySelectedPaletteAndRender();
-        showToast("別のおまかせ配色を引きました");
-      });
-
       domElements.variantGrid.addEventListener("click", (clickEvent) => {
+        if (clickEvent.target.closest(".variant-reroll-button")) {
+          return;
+        }
         const variantCard = clickEvent.target.closest(".variant-card");
         if (!variantCard) {
           return;

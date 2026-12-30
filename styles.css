@@ -1,7 +1,7 @@
 /**
  * @file styles.css
  * @layer LAYER 4 (Styles)
- * @responsibility Visual styling, responsive 2-column/1-column layout, Classic (6) / Adventure (4) tabbed variant grid, 1-line adventure note banner, static live UI preview, per-token color editor controls, and toast presentation for PoppoPalette.
+ * @responsibility Visual styling, responsive 2-column/1-column layout, Classic (6) / Adventure (4) tabbed variant grid with in-card surprise reroll slot, 1-line adventure note banner, static live UI preview with classic accent auto-adjust note, 44px disclosure toggle sizing, per-token color editor controls, and toast presentation for PoppoPalette.
  * @inputs Dynamic CSS custom properties (--app-bg, --app-surface, --app-surface-hover, --app-border, --app-text, --app-text-muted, --app-accent, --app-accent-text, --app-shadow) set by index.html Layer 4.
  * @outputs Styled layout and component visuals for index.html with zero external stylesheets or web fonts.
  * @dependencies None (consumed by ./index.html via relative link ./styles.css).
@@ -360,6 +360,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
+      min-height: 44px;
     }
 
     .code-disclosure summary::-webkit-details-marker {
@@ -368,9 +370,17 @@
 
     .code-disclosure summary::after {
       content: "開く";
-      font-size: 0.74rem;
-      padding: 2px 8px;
-      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      min-height: 44px;
+      min-width: 72px;
+      padding: 0 14px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--app-text);
+      border-radius: var(--app-radius-sm);
       border: 1px solid var(--app-border);
       background-color: var(--app-bg);
     }
@@ -523,6 +533,13 @@
       color: var(--app-text-muted);
     }
 
+    .preview-accent-adjust-note {
+      margin: -6px 0 12px;
+      font-size: 0.76rem;
+      line-height: 1.45;
+      color: var(--app-text-muted);
+    }
+
     .preview-stage {
       border-radius: var(--app-radius-md);
       border: 1px solid var(--app-border);
@@ -605,7 +622,7 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      margin-bottom: 16px;
+      margin-bottom: 0;
     }
 
     .preview-row-item {
@@ -643,8 +660,9 @@
       flex-wrap: wrap;
       align-items: center;
       gap: 10px;
-      padding-top: 14px;
-      border-top: 1px solid var(--app-border);
+      padding-bottom: 14px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--app-border);
     }
 
     .preview-cta-button {
@@ -950,28 +968,6 @@
       color: var(--app-text-muted);
     }
 
-    .reroll-surprise-button {
-      min-height: 32px;
-      padding: 5px 12px;
-      border-radius: var(--app-radius-sm);
-      border: 1px solid var(--app-border);
-      background-color: var(--app-bg);
-      color: var(--app-text);
-      font-size: 0.78rem;
-      font-weight: 650;
-      white-space: nowrap;
-      transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
-    }
-
-    .reroll-surprise-button:hover {
-      background-color: var(--app-surface-hover);
-      border-color: var(--app-accent);
-    }
-
-    .reroll-surprise-button:active {
-      transform: scale(0.98);
-    }
-
     .variant-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1009,6 +1005,72 @@
       background-color: var(--app-surface-hover);
       border-color: var(--app-accent);
       box-shadow: 0 0 0 1px var(--app-accent);
+    }
+
+    .variant-card-slot {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      min-width: 0;
+      border-radius: var(--app-radius-md);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-bg);
+      overflow: hidden;
+      transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .variant-card-slot:hover {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+    }
+
+    .variant-card-slot.is-selected {
+      background-color: var(--app-surface-hover);
+      border-color: var(--app-accent);
+      box-shadow: 0 0 0 1px var(--app-accent);
+    }
+
+    .variant-card.variant-card-surprise-select {
+      flex: 1;
+      padding: 10px 10px 8px;
+      border: 0;
+      border-radius: 0;
+      background-color: transparent;
+      box-shadow: none;
+    }
+
+    .variant-card.variant-card-surprise-select:hover,
+    .variant-card.variant-card-surprise-select[aria-pressed="true"] {
+      border-color: transparent;
+      background-color: transparent;
+      box-shadow: none;
+    }
+
+    .variant-reroll-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: calc(100% - 16px);
+      min-height: 40px;
+      margin: 0 8px 8px;
+      padding: 6px 10px;
+      border-radius: var(--app-radius-sm);
+      border: 1px solid var(--app-border);
+      background-color: var(--app-surface);
+      color: var(--app-text);
+      font-size: 0.76rem;
+      font-weight: 650;
+      white-space: nowrap;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+    }
+
+    .variant-reroll-button:hover {
+      background-color: var(--app-bg);
+      border-color: var(--app-accent);
+    }
+
+    .variant-reroll-button:active {
+      transform: scale(0.98);
     }
 
     .variant-swatch-bar {
